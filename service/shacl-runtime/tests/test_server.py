@@ -116,6 +116,75 @@ ex:isLong a sh:SPARQLFunction ;
     sh:expression [ ex:isLong ( [ sh:path <urn:sg:property:description> ] ) ; sh:message "description too short" ] .
 """
 
+FILTER_EXPRESSION_SHAPES = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <urn:example:> .
+
+ex:isApprovedItem a sh:SPARQLFunction ;
+    sh:parameter [ sh:path <urn:example:fn#arg> ] ;
+    sh:returnType xsd:boolean ;
+    sh:select '''
+        SELECT ?result WHERE { BIND($arg = <urn:item:approved> AS ?result) }
+    ''' .
+
+<urn:shape:filter> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [
+        ex:isApprovedItem (
+            [
+                sh:filterShape [
+                    a sh:NodeShape ;
+                    sh:property [
+                        sh:path <urn:sg:property:state> ;
+                        sh:hasValue "approved" ;
+                    ]
+                ] ;
+                sh:nodes [ sh:path <urn:sg:predicate:hasItem> ]
+            ]
+        )
+    ] ;
+    sh:message "must have an approved item" .
+"""
+
+TRIPLE_FILTER_SHAPES = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:shape:rule-filter> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:approved_item> ;
+        sh:object [
+            sh:filterShape [
+                a sh:NodeShape ;
+                sh:property [
+                    sh:path <urn:sg:property:state> ;
+                    sh:hasValue "approved" ;
+                ]
+            ] ;
+            sh:nodes [ sh:path <urn:sg:predicate:hasItem> ]
+        ]
+    ] ;
+    sh:property [
+        sh:path <urn:sg:property:approved_item> ;
+        sh:minCount 1 ;
+        sh:message "approved item required" ;
+    ] .
+"""
+
+FILTER_EXPRESSION_OK_DATA = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:predicate:hasItem> <urn:item:approved> .
+<urn:item:approved> <urn:sg:property:state> "approved" .
+"""
+
+FILTER_EXPRESSION_FAIL_DATA = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:predicate:hasItem> <urn:item:approved> .
+<urn:item:approved> <urn:sg:property:state> "pending" .
+"""
+
 EXPRESSION_OK_DATA = """
 <urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
 <urn:sg:skill-version:demo@v1> <urn:sg:property:approved> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
@@ -274,6 +343,37 @@ def test_expression_constraints_with_path_and_function_expressions(service):
     assert {
         row["sourceConstraintComponent"] for row in failed["results"]
     } == {"http://www.w3.org/ns/shacl#ExpressionConstraintComponent"}
+
+
+def test_expression_filter_shape_and_nodes(service):
+    status, ok = validate(service[0], FILTER_EXPRESSION_OK_DATA, FILTER_EXPRESSION_SHAPES)
+    assert status == 200
+    assert ok["conforms"] is True
+    assert ok["results"] == []
+
+    status, failed = validate(service[0], FILTER_EXPRESSION_FAIL_DATA, FILTER_EXPRESSION_SHAPES)
+    assert status == 200
+    assert failed["conforms"] is False
+    assert [row["message"] for row in failed["results"]] == [
+        "must have an approved item"
+    ]
+    assert {
+        row["sourceConstraintComponent"] for row in failed["results"]
+    } == {"http://www.w3.org/ns/shacl#ExpressionConstraintComponent"}
+
+
+def test_triple_rule_filter_shape_and_nodes(service):
+    status, ok = validate(service[0], FILTER_EXPRESSION_OK_DATA, TRIPLE_FILTER_SHAPES)
+    assert status == 200
+    assert ok["conforms"] is True
+    assert ok["results"] == []
+
+    status, failed = validate(service[0], FILTER_EXPRESSION_FAIL_DATA, TRIPLE_FILTER_SHAPES)
+    assert status == 200
+    assert failed["conforms"] is False
+    assert [row["message"] for row in failed["results"]] == [
+        "approved item required"
+    ]
 
 
 def _nested_union(expression: str, depth: int) -> str:

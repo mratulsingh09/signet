@@ -52,7 +52,19 @@ const DECLARE = `${SHACL_NS}declare`;
 const DECLARE_PREFIX = `${SHACL_NS}prefix`;
 const DECLARE_NAMESPACE = `${SHACL_NS}namespace`;
 const PROPERTY = `${SHACL_NS}property`;
+const NODE_SHAPE = `${SHACL_NS}NodeShape`;
+const PROPERTY_SHAPE = `${SHACL_NS}PropertyShape`;
+const NODE_CONSTRAINT = `${SHACL_NS}node`;
+const AND = `${SHACL_NS}and`;
+const OR = `${SHACL_NS}or`;
+const XONE = `${SHACL_NS}xone`;
+const NOT = `${SHACL_NS}not`;
+const QUALIFIED_VALUE_SHAPE = `${SHACL_NS}qualifiedValueShape`;
+const CONDITION = `${SHACL_NS}condition`;
 const TARGET = `${SHACL_NS}target`;
+const SUBJECT = `${SHACL_NS}subject`;
+const PREDICATE = `${SHACL_NS}predicate`;
+const OBJECT = `${SHACL_NS}object`;
 const CONSTRUCT = `${SHACL_NS}construct`;
 const ASK = `${SHACL_NS}ask`;
 const RULE = `${SHACL_NS}rule`;
@@ -87,6 +99,21 @@ const MAX_NODE_EXPRESSION_UNION_DEPTH = 8;
 const MAX_NODE_EXPRESSION_LIST_ITEMS = 64;
 const MAX_NODE_EXPRESSION_FUNCTION_ARGS = 32;
 const MAX_NODE_EXPRESSION_VISITS = 1024;
+const FILTER_SHAPE_TARGET_PREDICATES = [
+  TARGET_CLASS,
+  TARGET_NODE,
+  TARGET_OBJECTS_OF,
+  TARGET_SUBJECTS_OF,
+  TARGET,
+];
+const FILTER_SHAPE_DIRECT_LINK_PREDICATES = [
+  PROPERTY,
+  NODE_CONSTRAINT,
+  NOT,
+  QUALIFIED_VALUE_SHAPE,
+  CONDITION,
+];
+const FILTER_SHAPE_LIST_LINK_PREDICATES = [AND, OR, XONE];
 
 function assertSparqlTextSafe(selectText: string, context: string): void {
   if (selectText.trim().length === 0) {
@@ -261,6 +288,87 @@ function readNodeExpressionList(
   return items;
 }
 
+function validateFilterShape(
+  store: Store,
+  shapeNode: Term,
+  context: string,
+  budget: { visits: number },
+): void {
+  if (shapeNode.termType === 'Literal') {
+    throw new TurtlePolicyError(`${context} sh:filterShape must reference a shape node, not a literal.`);
+  }
+  const rootTypes = typeOf(store, shapeNode);
+  if (!rootTypes.includes(NODE_SHAPE) || rootTypes.includes(PROPERTY_SHAPE)) {
+    throw new TurtlePolicyError(
+      `${context} sh:filterShape must be an explicitly typed sh:NodeShape (not a property shape).`,
+    );
+  }
+  if (store.getQuads(shapeNode, PATH, null, null).length > 0) {
+    throw new TurtlePolicyError(`${context} filter shape NodeShape must not declare sh:path.`);
+  }
+  const visited = new Set<string>();
+  const stack: Array<{ node: Term; depth: number }> = [{ node: shapeNode, depth: 0 }];
+  while (stack.length > 0) {
+    const { node, depth } = stack.pop()!;
+    if (node.termType === 'Literal') {
+      throw new TurtlePolicyError(`${context} filter shape graph must not contain literal shape nodes.`);
+    }
+    const key = `${node.termType}:${node.value}`;
+    if (visited.has(key)) continue;
+    visited.add(key);
+    budget.visits += 1;
+    if (budget.visits > MAX_NODE_EXPRESSION_VISITS) {
+      throw new TurtlePolicyError(
+        `${context} filter-shape graph exceeds the ${MAX_NODE_EXPRESSION_VISITS}-node validation budget.`,
+      );
+    }
+    if (depth > MAX_NODE_EXPRESSION_DEPTH) {
+      throw new TurtlePolicyError(
+        `${context} filter-shape nesting exceeds the ${MAX_NODE_EXPRESSION_DEPTH}-level limit.`,
+      );
+    }
+    if (
+      FILTER_SHAPE_TARGET_PREDICATES.some(
+        (predicate) => store.getQuads(node, predicate, null, null).length > 0,
+      )
+    ) {
+      throw new TurtlePolicyError(
+        `${context} filter shape must not declare SHACL targets; it is evaluated only as a node filter.`,
+      );
+    }
+    if (store.getQuads(node, PATTERN, null, null).length > 0) {
+      throw new TurtlePolicyError(
+        `${context} filter shape must not use sh:pattern: the SHACL-AF runtime does not execute patterns inside filter shapes (RE2 patterns apply only to the validated publication), so a pattern would be silently ignored.`,
+      );
+    }
+    if (store.getQuads(node, RULE, null, null).length > 0) {
+      throw new TurtlePolicyError(`${context} filter shape must not declare sh:rule.`);
+    }
+    for (const predicate of FILTER_SHAPE_DIRECT_LINK_PREDICATES) {
+      for (const quad of store.getQuads(node, predicate, null, null)) {
+        stack.push({ node: quad.object, depth: depth + 1 });
+      }
+    }
+    for (const predicate of FILTER_SHAPE_LIST_LINK_PREDICATES) {
+      for (const quad of store.getQuads(node, predicate, null, null)) {
+        const items = readNodeExpressionList(
+          store,
+          quad.object,
+          context,
+          `${predicate.replace(SHACL_NS, 'sh:')} list`,
+          MAX_NODE_EXPRESSION_LIST_ITEMS,
+        );
+        if (items.length === 0) {
+          throw new TurtlePolicyError(
+            `${context} filter shape ${predicate.replace(SHACL_NS, 'sh:')} list must contain at least one shape.`,
+          );
+        }
+        for (const item of items) stack.push({ node: item, depth: depth + 1 });
+      }
+    }
+  }
+}
+
 function validateNodeExpression(
   store: Store,
   expression: Term,
@@ -307,10 +415,22 @@ function validateNodeExpression(
   const byPredicate = (predicate: string) =>
     quads.filter((quad) => quad.predicate.value === predicate);
 
-  if (byPredicate(FILTER_SHAPE).length > 0 || byPredicate(NODES).length > 0) {
-    throw new TurtlePolicyError(
-      `${context} sh:filterShape/sh:nodes node expressions are not supported in the bounded sh:expression subset.`,
-    );
+  const filterShapes = byPredicate(FILTER_SHAPE);
+  const nodesExpressions = byPredicate(NODES);
+  if (filterShapes.length > 0 || nodesExpressions.length > 0) {
+    if (filterShapes.length !== 1 || nodesExpressions.length !== 1 || quads.length !== 2) {
+      throw new TurtlePolicyError(
+        `${context} sh:filterShape node expression must declare exactly one sh:filterShape, one sh:nodes, and no other expression predicates.`,
+      );
+    }
+    if (depth > MAX_NODE_EXPRESSION_UNION_DEPTH) {
+      throw new TurtlePolicyError(
+        `${context} sh:filterShape at node-expression depth ${depth} exceeds the depth-${MAX_NODE_EXPRESSION_UNION_DEPTH} node-expression evaluation limit.`,
+      );
+    }
+    validateFilterShape(store, filterShapes[0]!.object, context, budget);
+    validateNodeExpression(store, nodesExpressions[0]!.object, functionIris, context, budget, depth + 1);
+    return;
   }
 
   const unions = byPredicate(UNION);
@@ -368,7 +488,7 @@ function validateNodeExpression(
 
   if (quads.length !== 1) {
     throw new TurtlePolicyError(
-      `${context} node expression must use one supported form: a constant, sh:path, sh:union/intersection, or a declared sh:SPARQLFunction call.`,
+      `${context} node expression must use one supported form: a constant, sh:path, sh:union/intersection, sh:filterShape/sh:nodes, or a declared sh:SPARQLFunction call.`,
     );
   }
   const fnQuad = quads[0]!;
@@ -410,6 +530,25 @@ function validateNodeExpressions(store: Store): void {
       budget,
       0,
     );
+  }
+  for (const ruleQuad of store.getQuads(null, RULE, null, null)) {
+    if (!typeOf(store, ruleQuad.object).includes(TRIPLE_RULE)) continue;
+    for (const predicate of [SUBJECT, PREDICATE, OBJECT]) {
+      const values = store.getQuads(ruleQuad.object, predicate, null, null);
+      if (values.length !== 1) {
+        throw new TurtlePolicyError(
+          `Rule on shape ${ruleQuad.subject.value} sh:TripleRule must declare exactly one ${predicate.replace(SHACL_NS, 'sh:')} node expression.`,
+        );
+      }
+      validateNodeExpression(
+        store,
+        values[0]!.object,
+        functionIris,
+        `Rule on shape ${ruleQuad.subject.value} ${predicate.replace(SHACL_NS, 'sh:')}`,
+        budget,
+        0,
+      );
+    }
   }
 }
 

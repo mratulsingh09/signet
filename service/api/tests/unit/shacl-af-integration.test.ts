@@ -138,6 +138,13 @@ const EXPRESSION_POLICY_TURTLE = `@prefix sh: <http://www.w3.org/ns/shacl#> .
 <urn:policy:expression> a sh:NodeShape ;
     sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
     sh:expression [ sh:path <urn:sg:property:description> ] ;
+    sh:expression [
+        sh:filterShape [
+            a sh:NodeShape ;
+            sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ]
+        ] ;
+        sh:nodes sh:this
+    ] ;
     sh:property [ sh:path <urn:sg:property:description> ; sh:pattern "TODO" ] .
 `;
 
@@ -237,6 +244,8 @@ describe('SHACL-AF policy execution via the runtime sidecar', () => {
     expect(runtime.requests).toHaveLength(1);
     const shapesSent = String(runtime.requests[0]?.body['shapes_turtle']);
     expect(shapesSent).toContain('http://www.w3.org/ns/shacl#expression');
+    expect(shapesSent).toContain('http://www.w3.org/ns/shacl#filterShape');
+    expect(shapesSent).toContain('http://www.w3.org/ns/shacl#nodes');
     expect(shapesSent).toContain('http://www.w3.org/ns/shacl#targetNode');
     expect(shapesSent).not.toContain('http://www.w3.org/ns/shacl#pattern');
   });
@@ -323,7 +332,8 @@ ex:v a sh:SPARQLSelectValidator ;
 
     const tripleRule = `@prefix sh: <http://www.w3.org/ns/shacl#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
-  sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:x> ; sh:object "y" ] .
+  sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:x> ;
+    sh:object [ sh:filterShape [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ; sh:nodes sh:this ] ] .
 `;
     expect(parseTurtlePolicyShapes(tripleRule)).toEqual({ shape_count: 1 });
 
@@ -355,6 +365,7 @@ ex:isLong a sh:SPARQLFunction ;
   sh:expression [ sh:path <urn:sg:property:approved> ; sh:message "must be approved" ] ;
   sh:expression [ sh:union ( [ sh:path <urn:sg:property:a> ] [ sh:path <urn:sg:property:b> ] ) ] ;
   sh:expression [ sh:intersection ( [ sh:path <urn:sg:property:c> ] sh:this ) ] ;
+  sh:expression [ sh:filterShape [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ; sh:nodes sh:this ] ;
   sh:expression [ ex:isLong ( [ sh:path <urn:sg:property:description> ] ) ] .
 `;
     expect(parseTurtlePolicyShapes(policy)).toEqual({ shape_count: 1 });
@@ -372,9 +383,38 @@ ex:isLong a sh:SPARQLFunction ;
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
-  sh:expression [ sh:filterShape [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ] ] ; sh:nodes sh:this ] .
+  sh:expression [ sh:filterShape [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ] ] ] .
 `,
-        /sh:filterShape/,
+        /exactly one sh:filterShape, one sh:nodes/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sh:filterShape [ sh:property [ sh:path <urn:sg:property:description> ] ] ; sh:nodes sh:this ] .
+`,
+        /explicitly typed sh:NodeShape/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sh:filterShape [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:pattern "x" ] ] ; sh:nodes sh:this ] .
+`,
+        /must not use sh:pattern/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sh:filterShape [ a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ] ; sh:nodes sh:this ] .
+`,
+        /must not declare SHACL targets/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:x> ;
+    sh:object [ sh:filterShape [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:pattern "x" ] ] ; sh:nodes sh:this ] ] .
+`,
+        /must not use sh:pattern/,
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
