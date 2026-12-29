@@ -89,6 +89,12 @@ describe('SparqlGraphStore', () => {
     expect(insert).toContain(JSON.stringify(replacement.entity_type));
     expect(insert).toContain(JSON.stringify(JSON.stringify(replacement.properties)));
     expect(where).toContain(`<${REVISION_URN}>`);
+    // The DELETE template's variables must be bound by the WHERE pattern and
+    // filtered against the pre-read values; a fixed-literal WHERE leaves them
+    // unbound so the old triples are never deleted.
+    expect(where).toContain('?old_entity_type');
+    expect(where).toContain('?old_properties');
+    expect(where).toContain('FILTER');
     expect(where).toContain(JSON.stringify(current.entity_type));
     expect(where).toContain(JSON.stringify(JSON.stringify(current.properties)));
     expect(where).not.toContain(JSON.stringify(JSON.stringify(replacement.properties)));

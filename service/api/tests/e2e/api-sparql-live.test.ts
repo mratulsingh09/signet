@@ -14,6 +14,7 @@ import { loadEnv } from '../../src/infrastructure/config/env.js';
 import { FsCasArtifactStore } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import { SparqlGraphStore } from '../../../registry/domain/signet/db/graph/freeform/registry/sparql-graph-store.js';
 import { runTimeAwareBackendPack } from '../support/time-aware-backend-pack.js';
+import { runTufBackendPack } from '../support/tuf-backend-pack.js';
 
 const enabled = process.env['ENABLE_LIVE_SPARQL_E2E'] === '1';
 const queryUrl = process.env['REGISTRY_SPARQL_QUERY_URL'];
@@ -286,6 +287,35 @@ describe('API live SPARQL e2e', () => {
       });
       expect(summary.job_urn).toBe('urn:sg:gc-job:pack-gc-sparql-live');
       expect(summary.approval_urns).toHaveLength(2);
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+      await clearAll(updateUrl, username, password);
+    }
+  }, 60_000);
+
+  maybeIt('passes the shared TUF metadata/client-state validation pack against a real SPARQL endpoint', async () => {
+    if (!queryUrl || !updateUrl || !username || !password) {
+      throw new Error(
+        'REGISTRY_SPARQL_QUERY_URL, REGISTRY_SPARQL_UPDATE_URL, REGISTRY_SPARQL_USERNAME, and REGISTRY_SPARQL_PASSWORD are required.',
+      );
+    }
+    await clearAll(updateUrl, username, password);
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'api-live-sparql-tuf-pack-'));
+    try {
+      const graph = new SparqlGraphStore({
+        query_url: queryUrl,
+        update_url: updateUrl,
+        username,
+        password,
+      });
+      const cas = new FsCasArtifactStore(path.join(tmp, 'objects'));
+      const summary = await runTufBackendPack({
+        label: 'sparql-live',
+        graph,
+        cas,
+      });
+      expect(summary.repository_id).toBe('pack-tuf-sparql-live');
+      expect(summary.client_state_revision).toBe(4);
     } finally {
       await rm(tmp, { recursive: true, force: true });
       await clearAll(updateUrl, username, password);
