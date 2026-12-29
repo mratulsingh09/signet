@@ -93,8 +93,12 @@ INSERT {
               ${iri(PREDICATES.properties)} ${literal(JSON.stringify(node.properties))} .
 }
 WHERE {
-  ${iri(node.urn)} ${iri(PREDICATES.entityType)} ${literal(current.entity_type)} ;
-              ${iri(PREDICATES.properties)} ${literal(JSON.stringify(current.properties))} .
+  ${iri(node.urn)} ${iri(PREDICATES.entityType)} ?old_entity_type ;
+              ${iri(PREDICATES.properties)} ?old_properties .
+  FILTER (
+    ?old_entity_type = ${literal(current.entity_type)} &&
+    ?old_properties = ${literal(JSON.stringify(current.properties))}
+  )
 }
 `);
     const updated = await this.getNode(node.urn);
