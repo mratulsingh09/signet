@@ -63,6 +63,7 @@ import {
   type TrustRootPosture,
   type TimeAwareArtifactManifestDetails,
   type TimeAwareArtifactManifestDiff,
+  type TimeAwareCommitAncestry,
   type TimeAwareCommitDetails,
   type TimeAwareCommitDiff,
   type TimeAwareGcJobDetails,
@@ -867,6 +868,8 @@ codeVerifier,
       baseCommitUrn: (c.req.query('base_commit_urn') ?? '').trim(),
       commitId: (c.req.query('commit_id') ?? '').trim(),
       baseCommitId: (c.req.query('base_commit_id') ?? '').trim(),
+      maxDepth: (c.req.query('max_depth') ?? '').trim(),
+      maxNodes: (c.req.query('max_nodes') ?? '').trim(),
       refName: (c.req.query('ref_name') ?? '').trim(),
       tagName: (c.req.query('tag_name') ?? '').trim(),
       workspaceId: (c.req.query('workspace_id') ?? '').trim(),
@@ -880,6 +883,7 @@ codeVerifier,
         workspaces?: TimeAwareSummary[];
         selectedCommit?: TimeAwareCommitDetails;
         selectedCommitDiff?: TimeAwareCommitDiff;
+        selectedCommitAncestry?: TimeAwareCommitAncestry;
         selectedRef?: TimeAwareRefDetails;
         selectedRefHistory?: TimeAwareRefHistory;
         selectedTag?: TimeAwareTagDetails;
@@ -899,6 +903,9 @@ codeVerifier,
           ...(extra.selectedCommit !== undefined ? { selectedCommit: extra.selectedCommit } : {}),
           ...(extra.selectedCommitDiff !== undefined
             ? { selectedCommitDiff: extra.selectedCommitDiff }
+            : {}),
+          ...(extra.selectedCommitAncestry !== undefined
+            ? { selectedCommitAncestry: extra.selectedCommitAncestry }
             : {}),
           ...(extra.selectedRef !== undefined ? { selectedRef: extra.selectedRef } : {}),
           ...(extra.selectedRefHistory !== undefined
@@ -940,6 +947,16 @@ codeVerifier,
     ] as const) {
       if (value.length > 500) {
         validationErrors.push(`${label} must be at most 500 characters.`);
+      }
+    }
+    for (const [label, value, max] of [
+      ['max_depth', values.maxDepth, 25],
+      ['max_nodes', values.maxNodes, 500],
+    ] as const) {
+      if (!value) continue;
+      const parsed = /^[0-9]+$/.test(value) ? Number(value) : NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > max) {
+        validationErrors.push(`${label} must be an integer between 1 and ${max}.`);
       }
     }
     if (validationErrors.length > 0) {
@@ -992,6 +1009,15 @@ codeVerifier,
             }),
           )
         : undefined;
+    const selectedCommitAncestry = values.commitId
+      ? await attempt(() =>
+          deps.registryApi.getCommitAncestry(values.commitId, {
+            ...(values.maxDepth ? { maxDepth: Number(values.maxDepth) } : {}),
+            ...(values.maxNodes ? { maxNodes: Number(values.maxNodes) } : {}),
+            ...temporal,
+          }),
+        )
+      : undefined;
     const selectedRef = values.refName
       ? await attempt(() => deps.registryApi.getRef(values.refName, temporal))
       : undefined;
@@ -1016,6 +1042,9 @@ codeVerifier,
         ...(workspaceList !== undefined ? { workspaces: workspaceList.workspaces } : {}),
         ...(selectedCommit !== undefined ? { selectedCommit } : {}),
         ...(selectedCommitDiff !== undefined ? { selectedCommitDiff } : {}),
+        ...(selectedCommitAncestry !== undefined
+          ? { selectedCommitAncestry }
+          : {}),
         ...(selectedRef !== undefined ? { selectedRef } : {}),
         ...(selectedRefHistory !== undefined ? { selectedRefHistory } : {}),
         ...(selectedTag !== undefined ? { selectedTag } : {}),

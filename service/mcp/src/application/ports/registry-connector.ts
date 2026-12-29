@@ -60,6 +60,10 @@ import type {
   RegistryGetCommitDiffOutput,
 } from '../../contracts/tools/registry-get-commit-diff.js';
 import type {
+  RegistryGetCommitAncestryInput,
+  RegistryGetCommitAncestryOutput,
+} from '../../contracts/tools/registry-get-commit-ancestry.js';
+import type {
   RegistryListRefsInput,
   RegistryListRefsOutput,
 } from '../../contracts/tools/registry-list-refs.js';
@@ -378,6 +382,10 @@ export interface RegistryConnector {
     input: RegistryGetCommitDiffInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetCommitDiffOutput>;
+  getCommitAncestry(
+    input: RegistryGetCommitAncestryInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetCommitAncestryOutput>;
   listRefs(input: RegistryListRefsInput, ctx: ExecutionContext): Promise<RegistryListRefsOutput>;
   getRef(input: RegistryGetRefInput, ctx: ExecutionContext): Promise<RegistryGetRefOutput>;
   listRefHistory(

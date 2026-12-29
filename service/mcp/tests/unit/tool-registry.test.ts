@@ -31,6 +31,7 @@ describe('ToolRegistry', () => {
       'registry.list_commits',
       'registry.get_commit',
       'registry.get_commit_diff',
+      'registry.get_commit_ancestry',
       'registry.list_refs',
       'registry.get_ref',
       'registry.list_ref_history',

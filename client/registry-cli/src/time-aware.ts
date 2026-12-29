@@ -7,6 +7,7 @@ export type TimeAwareAction =
   | 'commits-list'
   | 'commits-get'
   | 'commits-diff'
+  | 'commits-ancestry'
   | 'commits-create'
   | 'refs-list'
   | 'refs-get'
@@ -51,7 +52,7 @@ export type RunTimeAwareOptions = {
 };
 
 const RESOURCE_ACTIONS: Record<string, readonly string[]> = {
-  commits: ['list', 'get', 'diff', 'create'],
+  commits: ['list', 'get', 'diff', 'ancestry', 'create'],
   refs: ['list', 'get', 'history', 'create', 'move'],
   tags: ['list', 'get', 'create'],
   workspaces: ['list', 'get', 'history', 'create', 'draft', 'transition', 'expire-due'],
@@ -79,6 +80,8 @@ export const TIME_AWARE_USAGE: Record<TimeAwareAction, string> = {
     'registry-operator time-aware commits get --commit-id <id> [--valid-at <iso>] [--transaction-as-of <iso>]',
   'commits-diff':
     'registry-operator time-aware commits diff --commit-id <id> [--base-commit-id <id>] [--valid-at <iso>] [--transaction-as-of <iso>]',
+  'commits-ancestry':
+    'registry-operator time-aware commits ancestry --commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>] [--valid-at <iso>] [--transaction-as-of <iso>]',
   'commits-create':
     'registry-operator time-aware commits create --file <json> --api-token <token>',
   'refs-create':
@@ -170,6 +173,25 @@ function readOptionalStringArg(
     throw new Error(`Usage: ${usage} (--${key} must be 1-${maxLength} characters)`);
   }
   return raw;
+}
+
+function readOptionalIntegerArg(
+  args: TimeAwareCliArgs,
+  key: string,
+  usage: string,
+  min: number,
+  max: number,
+): number | undefined {
+  const raw = readOptionalStringArg(args, key, usage);
+  if (raw === undefined) return undefined;
+  if (!/^[0-9]+$/.test(raw)) {
+    throw new Error(`Usage: ${usage} (--${key} must be an integer between ${min} and ${max})`);
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(`Usage: ${usage} (--${key} must be an integer between ${min} and ${max})`);
+  }
+  return value;
 }
 
 function requireStringArg(
@@ -280,6 +302,17 @@ export async function runTimeAwareCommand(
       const baseCommitId = readOptionalStringArg(args, 'base-commit-id', usage, 500);
       result = await api.getCommitDiff(commitId, {
         ...(baseCommitId !== undefined ? { baseCommitId } : {}),
+        ...readTemporalOptions(args, usage),
+      });
+      break;
+    }
+    case 'commits-ancestry': {
+      const commitId = requireStringArg(args, 'commit-id', usage);
+      const maxDepth = readOptionalIntegerArg(args, 'max-depth', usage, 1, 25);
+      const maxNodes = readOptionalIntegerArg(args, 'max-nodes', usage, 1, 500);
+      result = await api.getCommitAncestry(commitId, {
+        ...(maxDepth !== undefined ? { maxDepth } : {}),
+        ...(maxNodes !== undefined ? { maxNodes } : {}),
         ...readTemporalOptions(args, usage),
       });
       break;

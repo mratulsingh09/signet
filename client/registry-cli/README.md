@@ -314,6 +314,10 @@ Its first job is local-first bootstrap:
   `/refs/{refName}`, `/tags`, `/tags/{tagName}`, `/workspaces`,
   `/workspaces/{workspaceId}`; optional `--valid-at`/`--transaction-as-of`
   filters and commit/base-commit filters)
+- `registry-operator time-aware commits ancestry --commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>] [--valid-at <iso>] [--transaction-as-of <iso>]`
+  — read-only bounded commit ancestry graph (`GET
+  /v1/time-aware/commits/{commitId}/ancestry`; deterministic breadth-first
+  ancestors/edges with truncation reporting)
 - `registry-operator time-aware refs history --ref-name <name> [--valid-at <iso>] [--transaction-as-of <iso>]`
   — read-only version-sorted append-only ref pointer history
   (`GET /v1/time-aware/refs/{refName}/history`; ref moves remain API-only writes)

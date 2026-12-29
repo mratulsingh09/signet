@@ -1409,6 +1409,12 @@ describe('RegistryClient', () => {
     await client.getGcJobReclamationPreview('job/1');
     await client.listGcJobReclamations('job/1');
     await client.listGcJobReclamationApprovals('job/1');
+    await client.getCommitAncestry('c/1', {
+      max_depth: 3,
+      max_nodes: 50,
+      valid_at: '2026-03-03T00:00:00Z',
+      transaction_as_of: '2026-03-10T00:00:00Z',
+    });
 
     expect(seen.map((item) => item.pathname)).toEqual([
       '/v1/time-aware/commits',
@@ -1433,6 +1439,7 @@ describe('RegistryClient', () => {
       '/v1/time-aware/gc-jobs/job%2F1/reclamation-preview',
       '/v1/time-aware/gc-jobs/job%2F1/reclamations',
       '/v1/time-aware/gc-jobs/job%2F1/reclamation-approvals',
+      '/v1/time-aware/commits/c%2F1/ancestry',
     ]);
     expect(seen.every((item) => item.method === 'GET')).toBe(true);
     expect(seen[0]?.params.toString()).toBe('');
@@ -1449,6 +1456,12 @@ describe('RegistryClient', () => {
     expect(seen[10]?.params.get('transaction_as_of')).toBe('2026-03-10T00:00:00Z');
     expect(seen[14]?.params.get('valid_at')).toBe('2026-03-03T00:00:00Z');
     expect(seen[15]?.params.get('transaction_as_of')).toBe('2026-03-10T00:00:00Z');
+    const ancestry = seen[22];
+    expect(ancestry?.method).toBe('GET');
+    expect(ancestry?.params.get('max_depth')).toBe('3');
+    expect(ancestry?.params.get('max_nodes')).toBe('50');
+    expect(ancestry?.params.get('valid_at')).toBe('2026-03-03T00:00:00Z');
+    expect(ancestry?.params.get('transaction_as_of')).toBe('2026-03-10T00:00:00Z');
   });
 
   it('exposes manifest-first diff reads and opt-in time-aware write commands', async () => {

@@ -21,6 +21,8 @@ import {
   TimeAwareArtifactManifestDiffQuerySchema,
   TimeAwareArtifactManifestDiffSchema,
   TimeAwareBaseCommitFilterSchema,
+  TimeAwareCommitAncestryQuerySchema,
+  TimeAwareCommitAncestrySchema,
   TimeAwareCommitDetailsSchema,
   TimeAwareCommitDiffQuerySchema,
   TimeAwareCommitDiffSchema,
@@ -122,6 +124,21 @@ const getCommitDiffRoute = createRoute({
     200: { content: { 'application/json': { schema: TimeAwareCommitDiffSchema } }, description: 'Get commit manifest/blob diff' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid commit diff query parameters or ambiguous merge base' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Commit or base commit not found' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const getCommitAncestryRoute = createRoute({
+  method: 'get',
+  path: '/v1/time-aware/commits/{commitId}/ancestry',
+  request: {
+    params: z.object({ commitId: z.string() }),
+    query: TimeAwareCommitAncestryQuerySchema,
+  },
+  responses: {
+    200: { content: { 'application/json': { schema: TimeAwareCommitAncestrySchema } }, description: 'Get bounded commit ancestry graph' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid commit ancestry query parameters' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Commit not found' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },
 });
@@ -648,6 +665,41 @@ export function registerTimeAwareRoutes(
         ...(parsed.data.base_commit_id !== undefined
           ? { base_commit_urn: commitUrn(parsed.data.base_commit_id) }
           : {}),
+        ...(parsed.data.valid_at ? { valid_at: parsed.data.valid_at } : {}),
+        ...(parsed.data.transaction_as_of
+          ? { transaction_as_of: parsed.data.transaction_as_of }
+          : {}),
+      });
+      if (!got) {
+        return c.json(
+          { error: { code: 'COMMIT_NOT_FOUND', message: 'Commit not found.' } },
+          404,
+        );
+      }
+      return c.json(got, 200);
+    } catch (err) {
+      const apiError = toTimeAwareApiError(err);
+      return c.json(
+        { error: { code: apiError.code, message: apiError.message } },
+        apiError.httpStatus as 400 | 404 | 500,
+      );
+    }
+  });
+
+  app.openapi(getCommitAncestryRoute, async (c) => {
+    const commitId = c.req.param('commitId');
+    const parsed = TimeAwareCommitAncestryQuerySchema.safeParse(c.req.query());
+    if (!commitId || !parsed.success) {
+      return c.json(
+        { error: { code: 'VALIDATION_ERROR', message: 'Invalid commit ancestry query parameters.' } },
+        400,
+      );
+    }
+    try {
+      const got = await deps.timeAware.getCommitAncestry({
+        commit_urn: commitUrn(commitId),
+        ...(parsed.data.max_depth !== undefined ? { max_depth: parsed.data.max_depth } : {}),
+        ...(parsed.data.max_nodes !== undefined ? { max_nodes: parsed.data.max_nodes } : {}),
         ...(parsed.data.valid_at ? { valid_at: parsed.data.valid_at } : {}),
         ...(parsed.data.transaction_as_of
           ? { transaction_as_of: parsed.data.transaction_as_of }
@@ -1926,6 +1978,7 @@ function toTimeAwareApiError(err: unknown): ApiError {
       case 'REF_TARGET_NOT_FOUND':
         return new ApiError(err.code, 409, err.message);
       case 'TIME_AWARE_TEMPORAL_INVALID':
+      case 'TIME_AWARE_QUERY_INVALID':
       case 'COMMIT_DIFF_BASE_REQUIRED':
         return new ApiError(err.code, 400, err.message);
       case 'WORKSPACE_EXPIRY_INVALID':

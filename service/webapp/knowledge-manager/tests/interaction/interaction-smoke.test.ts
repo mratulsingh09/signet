@@ -555,6 +555,9 @@ function makeRegistryApiClient(): RegistryApiClient {
     getCommitDiff: async (commitId) => {
       throw new Error(`getCommitDiff(${commitId}) not stubbed`);
     },
+    getCommitAncestry: async (commitId) => {
+      throw new Error(`getCommitAncestry(${commitId}) not stubbed`);
+    },
     listRefs: async () => ({ refs: [] }),
     getRef: async (refName) => {
       throw new Error(`getRef(${refName}) not stubbed`);

@@ -123,6 +123,25 @@ export const TimeAwareCommitDiffSchema = z.object({
   blobs: TimeAwareBlobDeltaSchema,
 });
 
+export const TimeAwareCommitAncestryNodeSchema = z.object({
+  commit: TimeAwareSummarySchema,
+  depth: z.number().int().min(1).max(25),
+});
+
+export const TimeAwareCommitAncestryEdgeSchema = z.object({
+  commit_urn: z.string(),
+  parent_commit_urn: z.string(),
+});
+
+export const TimeAwareCommitAncestrySchema = z.object({
+  commit: TimeAwareSummarySchema,
+  max_depth: z.number().int().min(1).max(25),
+  max_nodes: z.number().int().min(1).max(500),
+  truncated: z.boolean(),
+  ancestors: z.array(TimeAwareCommitAncestryNodeSchema),
+  parent_edges: z.array(TimeAwareCommitAncestryEdgeSchema),
+});
+
 export const TimeAwareArtifactManifestDiffSchema = z.object({
   manifest: TimeAwareSummarySchema,
   base_manifest: TimeAwareSummarySchema.nullable(),
@@ -274,6 +293,11 @@ export const TimeAwareTemporalQuerySchema = z.object({
 
 export const TimeAwareCommitDiffQuerySchema = TimeAwareTemporalQuerySchema.extend({
   base_commit_id: z.string().min(1).max(500).optional(),
+});
+
+export const TimeAwareCommitAncestryQuerySchema = TimeAwareTemporalQuerySchema.extend({
+  max_depth: z.coerce.number().int().min(1).max(25).optional(),
+  max_nodes: z.coerce.number().int().min(1).max(500).optional(),
 });
 
 export const TimeAwareArtifactManifestDiffQuerySchema = z.object({

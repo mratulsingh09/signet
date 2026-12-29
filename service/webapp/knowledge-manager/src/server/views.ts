@@ -56,6 +56,7 @@ import type {
   TimeAwareArtifactManifestDetails,
   TimeAwareArtifactManifestDiff,
   TimeAwareBlobDelta,
+  TimeAwareCommitAncestry,
   TimeAwareCommitDetails,
   TimeAwareCommitDiff,
   TimeAwareManifestDelta,
@@ -4531,6 +4532,8 @@ type TimeAwareFormValues = {
   baseCommitUrn?: string;
   commitId?: string;
   baseCommitId?: string;
+  maxDepth?: string;
+  maxNodes?: string;
   refName?: string;
   tagName?: string;
   workspaceId?: string;
@@ -4584,6 +4587,20 @@ const TIME_AWARE_FIELDS: Array<{
     label: 'Base commit id for diff (optional; defaults to the single parent)',
     placeholder: 'c0',
     maxLength: 500,
+  },
+  {
+    key: 'maxDepth',
+    name: 'max_depth',
+    label: 'Commit ancestry max depth (1..25, optional)',
+    placeholder: '10',
+    maxLength: 2,
+  },
+  {
+    key: 'maxNodes',
+    name: 'max_nodes',
+    label: 'Commit ancestry max nodes (1..500, optional)',
+    placeholder: '200',
+    maxLength: 3,
   },
   {
     key: 'refName',
@@ -4870,6 +4887,54 @@ function renderTimeAwareCommitDiffPanel(input: {
   </section>`;
 }
 
+function renderTimeAwareCommitAncestryPanel(input: {
+  ancestry: TimeAwareCommitAncestry;
+  requestedCommitId: string;
+}): string {
+  const commitId =
+    timeAwareEntityId(input.ancestry.commit, 'commit_id', 'urn:sg:commit:') ||
+    input.requestedCommitId;
+  const ancestors =
+    input.ancestry.ancestors.length === 0
+      ? '<p class="muted">No ancestor commits within the requested bounds.</p>'
+      : renderTable(
+          ['Depth', 'Commit URN', 'Properties'],
+          input.ancestry.ancestors.map((entry) => [
+            escapeHtml(String(entry.depth)),
+            `<code>${escapeHtml(entry.commit.urn)}</code> ${copyButton(entry.commit.urn)}`,
+            renderTimeAwareProperties(entry.commit.properties),
+          ]),
+          '',
+          'time-aware-commit-ancestry-ancestors',
+        );
+  const edges =
+    input.ancestry.parent_edges.length === 0
+      ? '<p class="muted">No parent edges among included commits.</p>'
+      : renderTable(
+          ['Commit URN', 'Parent commit URN'],
+          input.ancestry.parent_edges.map((edge) => [
+            `<code>${escapeHtml(edge.commit_urn)}</code>`,
+            `<code>${escapeHtml(edge.parent_commit_urn)}</code>`,
+          ]),
+          '',
+          'time-aware-commit-ancestry-edges',
+        );
+  return `<section class="panel" id="time-aware-commit-ancestry-panel">
+    <h2>Commit ancestry graph <code>${escapeHtml(commitId)}</code></h2>
+    <p class="muted">Bounded breadth-first ancestors (max depth ${escapeHtml(
+      String(input.ancestry.max_depth),
+    )}, max nodes ${escapeHtml(String(input.ancestry.max_nodes))})${
+      input.ancestry.truncated
+        ? '; result truncated by the requested bounds.'
+        : '; no matching ancestors fell outside the requested bounds.'
+    } Optional temporal filters apply to the focus commit and ancestor visibility.</p>
+    <h3>Ancestors</h3>
+    ${ancestors}
+    <h3>Parent edges</h3>
+    ${edges}
+  </section>`;
+}
+
 function renderTimeAwareManifestDiffPanel(input: {
   diff: TimeAwareArtifactManifestDiff;
   requestedManifestId: string;
@@ -4940,6 +5005,7 @@ export function renderTimeAware(input: {
   workspaces?: TimeAwareSummary[];
   selectedCommit?: TimeAwareCommitDetails;
   selectedCommitDiff?: TimeAwareCommitDiff;
+  selectedCommitAncestry?: TimeAwareCommitAncestry;
   selectedRef?: TimeAwareRefDetails;
   selectedRefHistory?: TimeAwareRefHistory;
   selectedTag?: TimeAwareTagDetails;
@@ -5025,6 +5091,12 @@ export function renderTimeAware(input: {
         diff: input.selectedCommitDiff,
         requestedCommitId: values.commitId ?? '',
         requestedBaseCommitId: values.baseCommitId ?? '',
+      })
+    : '';
+  const selectedCommitAncestrySection = input.selectedCommitAncestry
+    ? renderTimeAwareCommitAncestryPanel({
+        ancestry: input.selectedCommitAncestry,
+        requestedCommitId: values.commitId ?? '',
       })
     : '';
   const selectedRefSection = input.selectedRef
@@ -5139,6 +5211,7 @@ export function renderTimeAware(input: {
       ${commitSection}
       ${selectedCommitSection}
       ${selectedCommitDiffSection}
+      ${selectedCommitAncestrySection}
       ${refSection}
       ${selectedRefSection}
       ${selectedRefHistorySection}

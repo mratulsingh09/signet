@@ -19,6 +19,30 @@ export type TimeAwareTemporalMetadataInput = {
   valid_to?: string;
 };
 
+export const TIME_AWARE_COMMIT_ANCESTRY_DEFAULT_DEPTH = 10;
+export const TIME_AWARE_COMMIT_ANCESTRY_MAX_DEPTH = 25;
+export const TIME_AWARE_COMMIT_ANCESTRY_DEFAULT_NODES = 200;
+export const TIME_AWARE_COMMIT_ANCESTRY_MAX_NODES = 500;
+
+export type TimeAwareCommitAncestryNode = {
+  commit: TimeAwareSummary;
+  depth: number;
+};
+
+export type TimeAwareCommitAncestryEdge = {
+  commit_urn: string;
+  parent_commit_urn: string;
+};
+
+export type TimeAwareCommitAncestry = {
+  commit: TimeAwareSummary;
+  max_depth: number;
+  max_nodes: number;
+  truncated: boolean;
+  ancestors: TimeAwareCommitAncestryNode[];
+  parent_edges: TimeAwareCommitAncestryEdge[];
+};
+
 export type TimeAwareCommitDetails = {
   commit: TimeAwareSummary;
   parent_commits: TimeAwareSummary[];
@@ -444,6 +468,13 @@ export interface TimeAwareRegistry {
   getCommitDiff(
     input: { commit_urn: string; base_commit_urn?: string } & TimeAwareTemporalQuery,
   ): Promise<TimeAwareCommitDiff | null>;
+  getCommitAncestry(
+    input: {
+      commit_urn: string;
+      max_depth?: number;
+      max_nodes?: number;
+    } & TimeAwareTemporalQuery,
+  ): Promise<TimeAwareCommitAncestry | null>;
   listCommits(input?: TimeAwareTemporalQuery): Promise<{ commits: TimeAwareSummary[] }>;
 
   createRef(input: TimeAwareRefInput): Promise<CreateResult<TimeAwareSummary>>;
