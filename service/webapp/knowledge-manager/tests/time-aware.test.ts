@@ -6,6 +6,7 @@ import {
   HttpRegistryApiClient,
   RegistryApiError,
   type RegistryApiClient,
+  type TimeAwareCommitAncestry,
   type TimeAwareCommitDetails,
   type TimeAwareCommitDiff,
   type TimeAwareRefDetails,
@@ -105,6 +106,14 @@ const commitDiffFixture: TimeAwareCommitDiff = {
     unchanged: [],
   },
 };
+const commitAncestryFixture: TimeAwareCommitAncestry = {
+  commit: commitMain,
+  max_depth: 10,
+  max_nodes: 200,
+  truncated: false,
+  ancestors: [{ commit: commitParent, depth: 1 }],
+  parent_edges: [{ commit_urn: commitMain.urn, parent_commit_urn: commitParent.urn }],
+};
 const refDetailsFixture: TimeAwareRefDetails = {
   ref: refMain,
   target_commit: commitMain,
@@ -152,6 +161,7 @@ const workspaceHistoryFixture: TimeAwareWorkspaceHistory = {
 };
 
 type TemporalOpts = { validAt?: string; transactionAsOf?: string };
+type AncestryOpts = TemporalOpts & { maxDepth?: number; maxNodes?: number };
 type RefFilterOpts = { commitUrn?: string; validAt?: string; transactionAsOf?: string };
 type WorkspaceFilterOpts = { baseCommitUrn?: string; validAt?: string; transactionAsOf?: string };
 
@@ -163,6 +173,10 @@ function makeTimeAwareApp(
       commitId: string,
       opts?: TemporalOpts & { baseCommitId?: string },
     ) => Promise<TimeAwareCommitDiff>;
+    getCommitAncestry?: (
+      commitId: string,
+      opts?: AncestryOpts,
+    ) => Promise<TimeAwareCommitAncestry>;
     listRefs?: (opts?: RefFilterOpts) => Promise<{ refs: TimeAwareSummary[] }>;
     getRef?: (refName: string, opts?: TemporalOpts) => Promise<TimeAwareRefDetails>;
     getRefHistory?: (refName: string, opts?: TemporalOpts) => Promise<{
@@ -190,6 +204,10 @@ function makeTimeAwareApp(
       commitId: string;
       opts: (TemporalOpts & { baseCommitId?: string }) | undefined;
     }>,
+    getCommitAncestries: [] as Array<{
+      commitId: string;
+      opts: AncestryOpts | undefined;
+    }>,
     getRefs: [] as Array<{ refName: string; opts: TemporalOpts | undefined }>,
     getRefHistories: [] as Array<{ refName: string; opts: TemporalOpts | undefined }>,
     getTags: [] as Array<{ tagName: string; opts: TemporalOpts | undefined }>,
@@ -214,6 +232,11 @@ function makeTimeAwareApp(
       calls.getCommitDiffs.push({ commitId, opts });
       if (options.getCommitDiff) return await options.getCommitDiff(commitId, opts);
       return commitDiffFixture;
+    },
+    getCommitAncestry: async (commitId: string, opts?: AncestryOpts) => {
+      calls.getCommitAncestries.push({ commitId, opts });
+      if (options.getCommitAncestry) return await options.getCommitAncestry(commitId, opts);
+      return commitAncestryFixture;
     },
     listRefs: async (opts?: RefFilterOpts) => {
       calls.refs.push(opts);
@@ -316,6 +339,7 @@ describe('HttpRegistryApiClient time-aware reads', () => {
         let body: unknown = {};
         if (pathname === '/v1/time-aware/commits') body = { commits: [commitMain] };
         else if (pathname === '/v1/time-aware/commits/c%2F1/diff') body = commitDiffFixture;
+        else if (pathname === '/v1/time-aware/commits/c%2F1/ancestry') body = commitAncestryFixture;
         else if (pathname.startsWith('/v1/time-aware/commits/')) body = commitDetailsFixture;
         else if (pathname === '/v1/time-aware/refs') body = { refs: [refMain] };
         else if (pathname === '/v1/time-aware/workspaces/ws%2F1/history') body = {
@@ -359,6 +383,14 @@ describe('HttpRegistryApiClient time-aware reads', () => {
         validAt: '2026-03-03T00:00:00Z',
       }),
     ).resolves.toEqual(commitDiffFixture);
+    await expect(
+      client.getCommitAncestry('c/1', {
+        maxDepth: 3,
+        maxNodes: 50,
+        validAt: '2026-03-03T00:00:00Z',
+        transactionAsOf: '2026-03-10T00:00:00Z',
+      }),
+    ).resolves.toEqual(commitAncestryFixture);
     await expect(
       client.listRefs({ commitUrn: 'urn:sg:commit:c-main', validAt: '2026-03-03T00:00:00Z' }),
     ).resolves.toEqual({ refs: [refMain] });
@@ -405,6 +437,7 @@ describe('HttpRegistryApiClient time-aware reads', () => {
       `${apiOrigin}/v1/time-aware/commits?valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/commits/c%2F1?valid_at=2026-03-03T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/commits/c%2F1/diff?base_commit_id=c-root&valid_at=2026-03-03T00%3A00%3A00Z`,
+      `${apiOrigin}/v1/time-aware/commits/c%2F1/ancestry?max_depth=3&max_nodes=50&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/refs?commit_urn=urn%3Asg%3Acommit%3Ac-main&valid_at=2026-03-03T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/refs/refs%2Fmain?valid_at=2026-03-03T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/refs/refs%2Fmain/history?transaction_as_of=2026-03-10T00%3A00%3A00Z`,
@@ -474,6 +507,8 @@ describe('GET /time-aware', () => {
       ['base_commit_urn', 500],
       ['commit_id', 500],
       ['base_commit_id', 500],
+      ['max_depth', 2],
+      ['max_nodes', 3],
       ['ref_name', 500],
       ['tag_name', 500],
       ['workspace_id', 500],
@@ -521,7 +556,7 @@ describe('GET /time-aware', () => {
     const { app, calls } = makeTimeAwareApp();
 
     const res = await app.request(
-      '/time-aware?valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z&commit_urn=urn%3Asg%3Acommit%3Ac-main&base_commit_urn=urn%3Asg%3Acommit%3Ac-main&commit_id=c-main&base_commit_id=c-root&ref_name=main&tag_name=v1&workspace_id=ws-1',
+      '/time-aware?valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z&commit_urn=urn%3Asg%3Acommit%3Ac-main&base_commit_urn=urn%3Asg%3Acommit%3Ac-main&commit_id=c-main&base_commit_id=c-root&max_depth=3&max_nodes=50&ref_name=main&tag_name=v1&workspace_id=ws-1',
     );
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -561,6 +596,17 @@ describe('GET /time-aware', () => {
         commitId: 'c-main',
         opts: {
           baseCommitId: 'c-root',
+          validAt: '2026-03-03T00:00:00Z',
+          transactionAsOf: '2026-03-10T00:00:00Z',
+        },
+      },
+    ]);
+    expect(calls.getCommitAncestries).toEqual([
+      {
+        commitId: 'c-main',
+        opts: {
+          maxDepth: 3,
+          maxNodes: 50,
           validAt: '2026-03-03T00:00:00Z',
           transactionAsOf: '2026-03-10T00:00:00Z',
         },
@@ -607,6 +653,12 @@ describe('GET /time-aware', () => {
     expect(html).toContain('id="time-aware-commit-workspaces"');
     expect(html).toContain('id="time-aware-commit-diff-panel"');
     expect(html).toContain('Manifest-first commit diff <code>c-main</code> against <code>c-root</code>');
+    expect(html).toContain('id="time-aware-commit-ancestry-panel"');
+    expect(html).toContain('Commit ancestry graph <code>c-main</code>');
+    expect(html).toContain('id="time-aware-commit-ancestry-ancestors"');
+    expect(html).toContain('id="time-aware-commit-ancestry-edges"');
+    expect(html).toContain('value="3"');
+    expect(html).toContain('value="50"');
     expect(html).toContain('id="time-aware-manifest-diff-added"');
     expect(html).toContain('id="time-aware-blob-diff-added"');
     expect(html).toContain('urn:sg:commit:c-root');
@@ -776,6 +828,20 @@ describe('GET /time-aware', () => {
       expect(html).not.toContain('id="time-aware-commits-table"');
     }
 
+    for (const [param, raw, message] of [
+      ['max_depth', '0', 'max_depth must be an integer between 1 and 25.'],
+      ['max_depth', '26', 'max_depth must be an integer between 1 and 25.'],
+      ['max_depth', 'abc', 'max_depth must be an integer between 1 and 25.'],
+      ['max_nodes', '0', 'max_nodes must be an integer between 1 and 500.'],
+      ['max_nodes', '501', 'max_nodes must be an integer between 1 and 500.'],
+    ] as const) {
+      const res = await app.request(`/time-aware?${param}=${raw}`);
+      expect(res.status).toBe(400);
+      const html = await res.text();
+      expect(html).toContain(message);
+      expect(html).not.toContain('id="time-aware-commits-table"');
+    }
+
     const hostileCommitUrn = `"><script>alert(1)</script>${'x'.repeat(500)}`;
     const hostileWorkspaceId = `"><script>alert(3)</script>${'w'.repeat(500)}`;
     const joined = await app.request(
@@ -800,6 +866,7 @@ describe('GET /time-aware', () => {
       workspaces: [],
       getCommits: [],
       getCommitDiffs: [],
+      getCommitAncestries: [],
       getRefs: [],
       getRefHistories: [],
       getTags: [],

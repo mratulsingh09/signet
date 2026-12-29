@@ -281,6 +281,7 @@ def test_read_surface_parity_and_auth_headers():
         f"{base}/v1/time-aware/commits": {"commits": []},
         f"{base}/v1/time-aware/commits?valid_at=2026-03-03&transaction_as_of=2026-03-10": {"commits": []},
         f"{base}/v1/time-aware/commits/c%2F1?transaction_as_of=2026-03-10": {"commit": {}},
+        f"{base}/v1/time-aware/commits/c%2F1/ancestry?max_depth=3&max_nodes=50&valid_at=2026-03-03&transaction_as_of=2026-03-10": {"ancestors": []},
         f"{base}/v1/time-aware/refs?commit_urn=urn%3Asg%3Acommit%3Ac1": {"refs": []},
         f"{base}/v1/time-aware/refs/main?valid_at=2026-03-03": {"ref": {}},
         f"{base}/v1/time-aware/refs/refs%2Fmain/history?transaction_as_of=2026-03-10": {
@@ -395,6 +396,16 @@ def test_read_surface_parity_and_auth_headers():
         ("list_commits", (), {}),
         ("list_commits", (), {"valid_at": "2026-03-03", "transaction_as_of": "2026-03-10"}),
         ("get_commit", ("c/1",), {"transaction_as_of": "2026-03-10"}),
+        (
+            "get_commit_ancestry",
+            ("c/1",),
+            {
+                "max_depth": 3,
+                "max_nodes": 50,
+                "valid_at": "2026-03-03",
+                "transaction_as_of": "2026-03-10",
+            },
+        ),
         ("list_refs", (), {"commit_urn": "urn:sg:commit:c1"}),
         ("get_ref", ("main",), {"valid_at": "2026-03-03"}),
         ("get_ref_history", ("refs/main",), {"transaction_as_of": "2026-03-10"}),

@@ -40,6 +40,24 @@ export class TimeAwareRegistryUseCase {
     });
   }
 
+  async getCommitAncestry(input: {
+    commit_urn: string;
+    max_depth?: number | undefined;
+    max_nodes?: number | undefined;
+    valid_at?: string | undefined;
+    transaction_as_of?: string | undefined;
+  }) {
+    return await this.registry.getCommitAncestry({
+      commit_urn: input.commit_urn,
+      ...(input.max_depth !== undefined ? { max_depth: input.max_depth } : {}),
+      ...(input.max_nodes !== undefined ? { max_nodes: input.max_nodes } : {}),
+      ...(input.valid_at !== undefined ? { valid_at: input.valid_at } : {}),
+      ...(input.transaction_as_of !== undefined
+        ? { transaction_as_of: input.transaction_as_of }
+        : {}),
+    });
+  }
+
   async createCommit(input: CreateCommitInput) {
     return await this.registry.createCommit({
       commit_id: input.commit_id,

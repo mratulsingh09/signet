@@ -22,6 +22,7 @@ export const ToolName = {
   RegistryListCommits: 'registry.list_commits',
   RegistryGetCommit: 'registry.get_commit',
   RegistryGetCommitDiff: 'registry.get_commit_diff',
+  RegistryGetCommitAncestry: 'registry.get_commit_ancestry',
   RegistryListRefs: 'registry.list_refs',
   RegistryGetRef: 'registry.get_ref',
   RegistryListRefHistory: 'registry.list_ref_history',

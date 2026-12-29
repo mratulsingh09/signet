@@ -1004,6 +1004,25 @@ export type TimeAwareCommitDiff = {
   blobs: TimeAwareBlobDelta;
 };
 
+export type TimeAwareCommitAncestryNode = {
+  commit: TimeAwareSummary;
+  depth: number;
+};
+
+export type TimeAwareCommitAncestryEdge = {
+  commit_urn: string;
+  parent_commit_urn: string;
+};
+
+export type TimeAwareCommitAncestry = {
+  commit: TimeAwareSummary;
+  max_depth: number;
+  max_nodes: number;
+  truncated: boolean;
+  ancestors: TimeAwareCommitAncestryNode[];
+  parent_edges: TimeAwareCommitAncestryEdge[];
+};
+
 export type TimeAwareArtifactManifestDiff = {
   manifest: TimeAwareSummary;
   base_manifest: TimeAwareSummary | null;
@@ -1733,6 +1752,15 @@ export interface RegistryApiClient {
     commitId: string,
     opts?: { baseCommitId?: string; validAt?: string; transactionAsOf?: string },
   ): Promise<TimeAwareCommitDiff>;
+  getCommitAncestry(
+    commitId: string,
+    opts?: {
+      maxDepth?: number;
+      maxNodes?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    },
+  ): Promise<TimeAwareCommitAncestry>;
   listRefs(opts?: {
     commitUrn?: string;
     validAt?: string;
@@ -2263,6 +2291,20 @@ export class HttpRegistryApiClient implements RegistryApiClient {
   ): Promise<TimeAwareCommitDiff> {
     return await this.fetchJson(
       `/v1/time-aware/commits/${encodeURIComponent(commitId)}/diff${timeAwareQuery(opts ?? {})}`,
+    );
+  }
+
+  async getCommitAncestry(
+    commitId: string,
+    opts?: {
+      maxDepth?: number;
+      maxNodes?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    },
+  ): Promise<TimeAwareCommitAncestry> {
+    return await this.fetchJson(
+      `/v1/time-aware/commits/${encodeURIComponent(commitId)}/ancestry${timeAwareQuery(opts ?? {})}`,
     );
   }
 
@@ -2992,6 +3034,8 @@ function timeAwareQuery(params: {
   baseCommitUrn?: string;
   baseCommitId?: string;
   baseManifestId?: string;
+  maxDepth?: number;
+  maxNodes?: number;
   validAt?: string;
   transactionAsOf?: string;
 }): string {
@@ -3000,6 +3044,8 @@ function timeAwareQuery(params: {
   if (params.baseCommitUrn) query.set('base_commit_urn', params.baseCommitUrn);
   if (params.baseCommitId) query.set('base_commit_id', params.baseCommitId);
   if (params.baseManifestId) query.set('base_manifest_id', params.baseManifestId);
+  if (params.maxDepth !== undefined) query.set('max_depth', String(params.maxDepth));
+  if (params.maxNodes !== undefined) query.set('max_nodes', String(params.maxNodes));
   if (params.validAt) query.set('valid_at', params.validAt);
   if (params.transactionAsOf) query.set('transaction_as_of', params.transactionAsOf);
   const suffix = query.toString();

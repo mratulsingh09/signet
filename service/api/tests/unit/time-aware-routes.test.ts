@@ -1518,6 +1518,86 @@ describe('time-aware routes', () => {
     });
   });
 
+  it('serves read-only bounded commit ancestry graphs with filters and validation', async () => {
+    const { app, deps } = await buildTestApp();
+    const c0 = await deps.timeAwareCore.createCommit({
+      commit_id: 'anc-c0',
+      author: 'pablo',
+      message: 'root',
+      transaction_time: '2026-03-01T00:00:00Z',
+    });
+    const c1 = await deps.timeAwareCore.createCommit({
+      commit_id: 'anc-c1',
+      author: 'pablo',
+      message: 'left',
+      parent_commit_urns: [c0.value.urn],
+      transaction_time: '2026-03-02T00:00:00Z',
+    });
+    const c2 = await deps.timeAwareCore.createCommit({
+      commit_id: 'anc-c2',
+      author: 'pablo',
+      message: 'right',
+      parent_commit_urns: [c0.value.urn],
+      transaction_time: '2026-03-14T00:00:00Z',
+    });
+    await deps.timeAwareCore.createCommit({
+      commit_id: 'anc-merge',
+      author: 'pablo',
+      message: 'merge',
+      parent_commit_urns: [c1.value.urn, c2.value.urn],
+      transaction_time: '2026-03-10T00:00:00Z',
+    });
+
+    const ancestry = await app.request('/v1/time-aware/commits/anc-merge/ancestry');
+    expect(ancestry.status, await ancestry.clone().text()).toBe(200);
+    await expect(ancestry.json()).resolves.toMatchObject({
+      commit: { urn: 'urn:sg:commit:anc-merge' },
+      max_depth: 10,
+      max_nodes: 200,
+      truncated: false,
+      ancestors: [
+        { commit: { urn: 'urn:sg:commit:anc-c1' }, depth: 1 },
+        { commit: { urn: 'urn:sg:commit:anc-c2' }, depth: 1 },
+        { commit: { urn: 'urn:sg:commit:anc-c0' }, depth: 2 },
+      ],
+    });
+
+    const limited = await app.request(
+      '/v1/time-aware/commits/anc-merge/ancestry?max_depth=1&max_nodes=1',
+    );
+    expect(limited.status).toBe(200);
+    await expect(limited.json()).resolves.toMatchObject({
+      max_depth: 1,
+      max_nodes: 1,
+      truncated: true,
+      ancestors: [{ commit: { urn: 'urn:sg:commit:anc-c1' }, depth: 1 }],
+    });
+
+    const filtered = await app.request(
+      '/v1/time-aware/commits/anc-merge/ancestry?transaction_as_of=2026-03-10T00:00:00Z',
+    );
+    expect(filtered.status).toBe(200);
+    await expect(filtered.json()).resolves.toMatchObject({
+      ancestors: [
+        { commit: { urn: 'urn:sg:commit:anc-c1' }, depth: 1 },
+        { commit: { urn: 'urn:sg:commit:anc-c0' }, depth: 2 },
+      ],
+    });
+
+    const missing = await app.request('/v1/time-aware/commits/missing/ancestry');
+    expect(missing.status).toBe(404);
+    await expect(missing.json()).resolves.toMatchObject({
+      error: { code: 'COMMIT_NOT_FOUND' },
+    });
+    for (const query of ['max_depth=0', 'max_depth=26', 'max_nodes=0', 'max_nodes=501', 'valid_at=nope']) {
+      const invalid = await app.request(`/v1/time-aware/commits/anc-merge/ancestry?${query}`);
+      expect(invalid.status, query).toBe(400);
+      await expect(invalid.json()).resolves.toMatchObject({
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
   it('sweeps due workspaces over HTTP with auth, validation, and audit logging', async () => {
     const { app, deps, token } = await buildTestApp();
     const headers = { 'content-type': 'application/json', Authorization: `Bearer ${token}` };

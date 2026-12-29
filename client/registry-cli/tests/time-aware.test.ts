@@ -133,6 +133,30 @@ describe('time-aware CLI parsing', () => {
         'valid-at': '2026-03-03T00:00:00Z',
       },
     });
+    expect(
+      parseArgs([
+        'time-aware',
+        'commits',
+        'ancestry',
+        '--commit-id',
+        'c1',
+        '--max-depth',
+        '3',
+        '--max-nodes',
+        '50',
+        '--valid-at',
+        '2026-03-03T00:00:00Z',
+      ]),
+    ).toEqual({
+      group: 'time-aware',
+      action: 'commits-ancestry',
+      args: {
+        'commit-id': 'c1',
+        'max-depth': '3',
+        'max-nodes': '50',
+        'valid-at': '2026-03-03T00:00:00Z',
+      },
+    });
     expect(parseArgs(['time-aware', 'refs', 'list', '--commit-urn', 'urn:sg:commit:c1'])).toEqual({
       group: 'time-aware',
       action: 'refs-list',
@@ -379,6 +403,12 @@ describe('HttpRegistryOperatorApiClient time-aware reads', () => {
     await client.getGcJobReclamationPreview('job/1');
     await client.listGcJobReclamations('job/1');
     await client.listGcJobReclamationApprovals('job/1');
+    await client.getCommitAncestry('c/1', {
+      maxDepth: 3,
+      maxNodes: 50,
+      validAt: '2026-03-03T00:00:00Z',
+      transactionAsOf: '2026-03-10T00:00:00Z',
+    });
 
     expect(calls.map((call) => call.url)).toEqual([
       'https://api.example.test/v1/time-aware/commits',
@@ -405,6 +435,7 @@ describe('HttpRegistryOperatorApiClient time-aware reads', () => {
       'https://api.example.test/v1/time-aware/gc-jobs/job%2F1/reclamation-preview',
       'https://api.example.test/v1/time-aware/gc-jobs/job%2F1/reclamations',
       'https://api.example.test/v1/time-aware/gc-jobs/job%2F1/reclamation-approvals',
+      'https://api.example.test/v1/time-aware/commits/c%2F1/ancestry?max_depth=3&max_nodes=50&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z',
     ]);
     for (const call of calls) {
       expect(call.method).toBe('GET');
@@ -484,6 +515,17 @@ describe('runTimeAwareCommand', () => {
       },
       url: 'https://api.example.test/v1/time-aware/commits/c1/diff?base_commit_id=c0&transaction_as_of=2026-03-10T00%3A00%3A00Z',
       payload: { commit: { urn: 'urn:sg:commit:c1', properties: {} }, base_commit: null },
+    },
+    {
+      action: 'commits-ancestry',
+      args: {
+        'commit-id': 'c1',
+        'max-depth': '3',
+        'max-nodes': '50',
+        'transaction-as-of': '2026-03-10T00:00:00Z',
+      },
+      url: 'https://api.example.test/v1/time-aware/commits/c1/ancestry?max_depth=3&max_nodes=50&transaction_as_of=2026-03-10T00%3A00%3A00Z',
+      payload: { commit: { urn: 'urn:sg:commit:c1', properties: {} }, ancestors: [] },
     },
     {
       action: 'refs-list',
@@ -721,6 +763,30 @@ describe('runTimeAwareCommand', () => {
       name: 'invalid diff temporal filter',
       args: { 'commit-id': 'c1', 'transaction-as-of': 'nope' },
       message: /--transaction-as-of must be an ISO-like datetime/,
+    },
+    {
+      action: 'commits-ancestry',
+      name: 'missing ancestry commit id',
+      args: {},
+      message: /missing required --commit-id/,
+    },
+    {
+      action: 'commits-ancestry',
+      name: 'invalid ancestry max depth',
+      args: { 'commit-id': 'c1', 'max-depth': '26' },
+      message: /--max-depth must be an integer between 1 and 25/,
+    },
+    {
+      action: 'commits-ancestry',
+      name: 'invalid ancestry max nodes',
+      args: { 'commit-id': 'c1', 'max-nodes': '0' },
+      message: /--max-nodes must be an integer between 1 and 500/,
+    },
+    {
+      action: 'commits-ancestry',
+      name: 'non-integer ancestry max depth',
+      args: { 'commit-id': 'c1', 'max-depth': '1.5' },
+      message: /--max-depth must be an integer between 1 and 25/,
     },
     {
       action: 'commits-get',
@@ -1054,7 +1120,7 @@ describe('runTimeAwareCommand', () => {
   });
 
   it('exports usage strings for every action', () => {
-    expect(Object.keys(TIME_AWARE_USAGE)).toHaveLength(38);
+    expect(Object.keys(TIME_AWARE_USAGE)).toHaveLength(39);
     expect(TIME_AWARE_USAGE['commits-create']).toBe(
       'registry-operator time-aware commits create --file <json> --api-token <token>',
     );
@@ -1069,6 +1135,9 @@ describe('runTimeAwareCommand', () => {
     );
     expect(TIME_AWARE_USAGE['commits-diff']).toBe(
       'registry-operator time-aware commits diff --commit-id <id> [--base-commit-id <id>] [--valid-at <iso>] [--transaction-as-of <iso>]',
+    );
+    expect(TIME_AWARE_USAGE['commits-ancestry']).toBe(
+      'registry-operator time-aware commits ancestry --commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>] [--valid-at <iso>] [--transaction-as-of <iso>]',
     );
     expect(TIME_AWARE_USAGE['manifests-diff']).toBe(
       'registry-operator time-aware manifests diff --manifest-id <id> [--base-manifest-id <id>]',

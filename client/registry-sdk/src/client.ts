@@ -469,6 +469,22 @@ export class RegistryClient {
     );
   }
 
+  async getCommitAncestry(
+    commitId: string,
+    input?: {
+      max_depth?: number;
+      max_nodes?: number;
+      valid_at?: string;
+      transaction_as_of?: string;
+    },
+  ) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/commits/{commitId}/ancestry', {
+        params: { path: { commitId }, query: input ?? {} },
+      }),
+    );
+  }
+
   async listRefs(input?: {
     commit_urn?: string;
     valid_at?: string;

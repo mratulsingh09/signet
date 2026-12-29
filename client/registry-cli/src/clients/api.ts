@@ -196,6 +196,15 @@ export type RegistryOperatorApiClient = {
       transactionAsOf?: string;
     },
   ): Promise<Record<string, unknown>>;
+  getCommitAncestry(
+    commitId: string,
+    options?: {
+      maxDepth?: number;
+      maxNodes?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    },
+  ): Promise<Record<string, unknown>>;
   listRefs(options?: {
     commitUrn?: string;
     validAt?: string;
@@ -1011,6 +1020,25 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     return await this.fetchJson(
       timeAwarePath(`/v1/time-aware/commits/${encodeURIComponent(commitId)}/diff`, {
         base_commit_id: options.baseCommitId,
+        valid_at: options.validAt,
+        transaction_as_of: options.transactionAsOf,
+      }),
+    );
+  }
+
+  async getCommitAncestry(
+    commitId: string,
+    options: {
+      maxDepth?: number;
+      maxNodes?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    } = {},
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      timeAwarePath(`/v1/time-aware/commits/${encodeURIComponent(commitId)}/ancestry`, {
+        max_depth: options.maxDepth === undefined ? undefined : String(options.maxDepth),
+        max_nodes: options.maxNodes === undefined ? undefined : String(options.maxNodes),
         valid_at: options.validAt,
         transaction_as_of: options.transactionAsOf,
       }),

@@ -47,6 +47,10 @@ import {
   RegistryGetCommitDiffOutputSchema,
 } from '../../contracts/tools/registry-get-commit-diff.js';
 import {
+  RegistryGetCommitAncestryInputSchema,
+  RegistryGetCommitAncestryOutputSchema,
+} from '../../contracts/tools/registry-get-commit-ancestry.js';
+import {
   RegistryListRefsInputSchema,
   RegistryListRefsOutputSchema,
 } from '../../contracts/tools/registry-list-refs.js';
@@ -536,6 +540,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetCommitDiffInputSchema,
         outputSchema: RegistryGetCommitDiffOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetCommitAncestry,
+        version: '1.0.0',
+        description:
+          'Read-only bounded time-aware commit ancestry graph for commit_id: deterministic breadth-first ancestors with minimum depths and parent edges among included commits, bounded by max_depth (1..25, default 10) and max_nodes (1..500, default 200), with truncated=true when matching parents fall outside the bounds. Optional ISO-like valid_at/transaction_as_of filters focus and ancestor visibility. Missing commits return COMMIT_NOT_FOUND; invalid bounds return VALIDATION_ERROR; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetCommitAncestryInputSchema,
+        outputSchema: RegistryGetCommitAncestryOutputSchema,
       },
       {
         name: ToolName.RegistryListRefs,

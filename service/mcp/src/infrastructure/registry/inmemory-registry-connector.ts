@@ -306,6 +306,10 @@ import type {
   RegistryGetCommitDiffOutput,
 } from '../../contracts/tools/registry-get-commit-diff.js';
 import type {
+  RegistryGetCommitAncestryInput,
+  RegistryGetCommitAncestryOutput,
+} from '../../contracts/tools/registry-get-commit-ancestry.js';
+import type {
   RegistryListRefsInput,
   RegistryListRefsOutput,
 } from '../../contracts/tools/registry-list-refs.js';
@@ -746,6 +750,36 @@ export class InMemoryRegistryConnector implements RegistryConnector {
           });
         }
         if (err.code === 'COMMIT_NOT_FOUND' || err.code === 'COMMIT_BASE_NOT_FOUND') {
+          throw commitNotFoundError();
+        }
+      }
+      throw err;
+    }
+  }
+
+  async getCommitAncestry(
+    input: RegistryGetCommitAncestryInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetCommitAncestryOutput> {
+    try {
+      const got = await this.timeAware.getCommitAncestry({
+        commit_urn: commitUrn(input.commit_id),
+        ...(input.max_depth !== undefined ? { max_depth: input.max_depth } : {}),
+        ...(input.max_nodes !== undefined ? { max_nodes: input.max_nodes } : {}),
+        ...temporalQuery(input),
+      });
+      if (!got) throw commitNotFoundError();
+      return got;
+    } catch (err) {
+      if (err instanceof TimeAwareRegistryError) {
+        if (err.code === 'TIME_AWARE_QUERY_INVALID') {
+          throw new DomainError({
+            code: ErrorCode.ValidationError,
+            httpStatus: 400,
+            safeMessage: err.message,
+          });
+        }
+        if (err.code === 'COMMIT_NOT_FOUND') {
           throw commitNotFoundError();
         }
       }

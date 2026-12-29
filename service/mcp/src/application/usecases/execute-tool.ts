@@ -29,6 +29,7 @@ import type { RegistryGetGraphSubgraphInput } from '../../contracts/tools/regist
 import type { RegistryListCommitsInput } from '../../contracts/tools/registry-list-commits.js';
 import type { RegistryGetCommitInput } from '../../contracts/tools/registry-get-commit.js';
 import type { RegistryGetCommitDiffInput } from '../../contracts/tools/registry-get-commit-diff.js';
+import type { RegistryGetCommitAncestryInput } from '../../contracts/tools/registry-get-commit-ancestry.js';
 import type { RegistryListRefsInput } from '../../contracts/tools/registry-list-refs.js';
 import type { RegistryGetRefInput } from '../../contracts/tools/registry-get-ref.js';
 import type { RegistryListRefHistoryInput } from '../../contracts/tools/registry-list-ref-history.js';
@@ -363,6 +364,11 @@ async function executeToolByName(
     case ToolName.RegistryGetCommitDiff:
       return await connectors.registry.getCommitDiff(
         parsedInput as RegistryGetCommitDiffInput,
+        ctx,
+      );
+    case ToolName.RegistryGetCommitAncestry:
+      return await connectors.registry.getCommitAncestry(
+        parsedInput as RegistryGetCommitAncestryInput,
         ctx,
       );
     case ToolName.RegistryListRefs:
