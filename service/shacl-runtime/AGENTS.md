@@ -1,10 +1,11 @@
 # service/shacl-runtime — agent notes
 
 Optional sidecar that executes SHACL-AF features (rules, SPARQL functions,
-custom SPARQL-based constraint components, and bounded `sh:expression`
-node-expression constraints) with pyshacl for
-`service/registry`. Registry-side integration is documented in the root
-`AGENTS.md`; the contract in `README.md` is the boundary.
+custom SPARQL-based constraint components, and bounded `sh:expression` /
+`sh:TripleRule` node-expression constraints, including
+`sh:filterShape`/`sh:nodes`) with pyshacl for `service/registry`.
+Registry-side integration is documented in the root `AGENTS.md`; the
+contract in `README.md` is the boundary.
 
 Rules for changes here:
 - pyshacl runs ONLY in worker subprocesses (`worker.py`, spawned by
@@ -21,6 +22,9 @@ Rules for changes here:
   it before execution
 - the sidecar receives prepared shapes only; do not add `sh:pattern`
   execution here (the registry owns regex via RE2)
+- filter-shape support lives in the bounded `expression_compat.py` patch
+  loaded by `engine.py` in worker processes; keep malformed/ambiguous
+  expressions fail-closed and preserve the nested-filter depth bound
 - keep results deterministic (sorted) and raw-IRI; the registry adapter
   performs vocabulary normalization
 - keep auth constant-time and every limit (body/timeout/queue) enforced;

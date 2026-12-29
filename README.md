@@ -107,11 +107,13 @@ For the readiness battery and safe-to-use read surfaces, see
   registration-tested template library in [`docs/policy-templates/`](docs/policy-templates/README.md).
 - W3C SHACL Core validation in-process, SPARQL constraints/targets on a
   hybrid `shacl-engine` adapter, and SHACL-AF rules, SPARQL functions, custom
-  components, and bounded `sh:expression` constraints through the optional
-  fail-closed pyshacl runtime sidecar (`service/shacl-runtime`).
+  components, and bounded `sh:expression` constraints (including
+  `sh:filterShape`/`sh:nodes`) through the optional fail-closed pyshacl
+  runtime sidecar (`service/shacl-runtime`).
 - Policy-driven publish/certify gates, non-throwing gate hints, zero-side-effect
   dry-run policy simulation, and registration-time refusal of unexecuted
-  semantics (`sh:js`, unsupported node expressions, unsafe SPARQL).
+  semantics (`sh:js`, other unsupported node-expression operators, unsafe
+  SPARQL).
 - Dual ontology packages (`registry_shape` and `skill_area`) in legacy JSON
   and authored OWL Turtle with canonical RDF digests, supersession lineage,
   operator-approved current declarations (which auto-create deterministic
@@ -268,8 +270,8 @@ for the AWS/EKS path. Deploy runbook:
 ## Current scope and explicit non-goals
 
 - SHACL-AF execution stays out-of-process on the optional pyshacl runtime
-  sidecar; `sh:js`, unsupported node-expression forms, and unsafe SPARQL are
-  refused at registration rather than silently skipped.
+  sidecar; `sh:js`, other unsupported node-expression operators, and unsafe
+  SPARQL are refused at registration rather than silently skipped.
 - Automatic ontology-impact job creation on accepted current-head ontology
   declarations is delivered (a deterministic planned, non-destructive
   `scope=ontology_impact` revalidation job), and the Helm/Cloudflare scheduled

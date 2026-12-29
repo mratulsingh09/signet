@@ -4,8 +4,9 @@ Executes authored SHACL shapes with **pyshacl's advanced features** —
 SHACL-AF rules (`sh:TripleRule`, `sh:SPARQLRule`), SPARQL functions
 (`sh:SPARQLFunction`), custom SPARQL-based constraint components
 (`sh:ConstraintComponent` + `sh:parameter` + `sh:propertyValidator`), and
-bounded node-expression constraints (`sh:expression` with paths,
-`sh:union`/`sh:intersection`, and declared SPARQL functions) — the features
+bounded node-expression constraints (`sh:expression` and `sh:TripleRule`
+expressions with paths, `sh:union`/`sh:intersection`,
+`sh:filterShape`/`sh:nodes`, and declared SPARQL functions) — the features
 no in-process JS engine in the registry implements.
 
 The registry's `service/registry` selects this runtime **per shapes
@@ -67,6 +68,15 @@ normalizes) and deterministic ordering. Errors are structured:
   registry refuses `SERVICE` at policy registration as well.
 - **No RDF-driven code execution**: pyshacl does not execute `sh:js` or any
   language-extension hooks; only SPARQL runs.
+- **Filter-shape node-expression compatibility.** pyshacl 0.40.2 parses
+  `sh:filterShape`/`sh:nodes` node expressions but its evaluation branch is
+  broken (it calls `Shape.validate` with the wrong arguments). The worker
+  patches pyshacl's node-expression evaluation in `expression_compat.py` to
+  thread the active SHACL executor and validate filter candidates with
+  `Shape.validate(executor, data_graph, candidate)`, bounding nested filter
+  shapes to 8 levels and failing closed on malformed or ambiguous
+  expressions. The registry additionally rejects targets, rules, patterns,
+  and untyped shapes inside filter shapes at registration.
 - **Resource isolation is process-level.** Every validation runs in a worker
   subprocess (forkserver-preloaded, `engine`/`worker` imported once) under
   rlimits: memory cap (best-effort per platform), CPU backstop, bounded FDs,

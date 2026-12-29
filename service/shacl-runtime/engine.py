@@ -18,6 +18,10 @@ import pyshacl
 from rdflib import Graph, URIRef
 from rdflib.namespace import SH
 
+from expression_compat import install_pyshacl_node_expression_compat
+
+install_pyshacl_node_expression_compat()
+
 ENGINE_ID = f"pyshacl@{pyshacl.__version__}"
 
 
