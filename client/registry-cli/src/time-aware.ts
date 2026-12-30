@@ -8,6 +8,7 @@ export type TimeAwareAction =
   | 'commits-get'
   | 'commits-diff'
   | 'commits-ancestry'
+  | 'commits-descendants'
   | 'commits-create'
   | 'timeline-get'
   | 'refs-list'
@@ -53,7 +54,7 @@ export type RunTimeAwareOptions = {
 };
 
 const RESOURCE_ACTIONS: Record<string, readonly string[]> = {
-  commits: ['list', 'get', 'diff', 'ancestry', 'create'],
+  commits: ['list', 'get', 'diff', 'ancestry', 'descendants', 'create'],
   timeline: ['get'],
   refs: ['list', 'get', 'history', 'create', 'move'],
   tags: ['list', 'get', 'create'],
@@ -84,6 +85,8 @@ export const TIME_AWARE_USAGE: Record<TimeAwareAction, string> = {
     'registry-operator time-aware commits diff --commit-id <id> [--base-commit-id <id>] [--valid-at <iso>] [--transaction-as-of <iso>]',
   'commits-ancestry':
     'registry-operator time-aware commits ancestry --commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>] [--valid-at <iso>] [--transaction-as-of <iso>]',
+  'commits-descendants':
+    'registry-operator time-aware commits descendants --commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>] [--valid-at <iso>] [--transaction-as-of <iso>]',
   'commits-create':
     'registry-operator time-aware commits create --file <json> --api-token <token>',
   'timeline-get':
@@ -331,6 +334,17 @@ export async function runTimeAwareCommand(
       const maxDepth = readOptionalIntegerArg(args, 'max-depth', usage, 1, 25);
       const maxNodes = readOptionalIntegerArg(args, 'max-nodes', usage, 1, 500);
       result = await api.getCommitAncestry(commitId, {
+        ...(maxDepth !== undefined ? { maxDepth } : {}),
+        ...(maxNodes !== undefined ? { maxNodes } : {}),
+        ...readTemporalOptions(args, usage),
+      });
+      break;
+    }
+    case 'commits-descendants': {
+      const commitId = requireStringArg(args, 'commit-id', usage);
+      const maxDepth = readOptionalIntegerArg(args, 'max-depth', usage, 1, 25);
+      const maxNodes = readOptionalIntegerArg(args, 'max-nodes', usage, 1, 500);
+      result = await api.getCommitDescendants(commitId, {
         ...(maxDepth !== undefined ? { maxDepth } : {}),
         ...(maxNodes !== undefined ? { maxNodes } : {}),
         ...readTemporalOptions(args, usage),

@@ -310,6 +310,10 @@ import type {
   RegistryGetCommitAncestryOutput,
 } from '../../contracts/tools/registry-get-commit-ancestry.js';
 import type {
+  RegistryGetCommitDescendantsInput,
+  RegistryGetCommitDescendantsOutput,
+} from '../../contracts/tools/registry-get-commit-descendants.js';
+import type {
   RegistryGetPointerTimelineInput,
   RegistryGetPointerTimelineOutput,
 } from '../../contracts/tools/registry-get-pointer-timeline.js';
@@ -767,6 +771,36 @@ export class InMemoryRegistryConnector implements RegistryConnector {
   ): Promise<RegistryGetCommitAncestryOutput> {
     try {
       const got = await this.timeAware.getCommitAncestry({
+        commit_urn: commitUrn(input.commit_id),
+        ...(input.max_depth !== undefined ? { max_depth: input.max_depth } : {}),
+        ...(input.max_nodes !== undefined ? { max_nodes: input.max_nodes } : {}),
+        ...temporalQuery(input),
+      });
+      if (!got) throw commitNotFoundError();
+      return got;
+    } catch (err) {
+      if (err instanceof TimeAwareRegistryError) {
+        if (err.code === 'TIME_AWARE_QUERY_INVALID') {
+          throw new DomainError({
+            code: ErrorCode.ValidationError,
+            httpStatus: 400,
+            safeMessage: err.message,
+          });
+        }
+        if (err.code === 'COMMIT_NOT_FOUND') {
+          throw commitNotFoundError();
+        }
+      }
+      throw err;
+    }
+  }
+
+  async getCommitDescendants(
+    input: RegistryGetCommitDescendantsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetCommitDescendantsOutput> {
+    try {
+      const got = await this.timeAware.getCommitDescendants({
         commit_urn: commitUrn(input.commit_id),
         ...(input.max_depth !== undefined ? { max_depth: input.max_depth } : {}),
         ...(input.max_nodes !== undefined ? { max_nodes: input.max_nodes } : {}),

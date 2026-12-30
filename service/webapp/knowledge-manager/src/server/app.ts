@@ -64,6 +64,7 @@ import {
   type TimeAwareArtifactManifestDetails,
   type TimeAwareArtifactManifestDiff,
   type TimeAwareCommitAncestry,
+  type TimeAwareCommitDescendants,
   type TimeAwareCommitDetails,
   type TimeAwareCommitDiff,
   type TimeAwareGcJobDetails,
@@ -892,6 +893,7 @@ codeVerifier,
         selectedCommit?: TimeAwareCommitDetails;
         selectedCommitDiff?: TimeAwareCommitDiff;
         selectedCommitAncestry?: TimeAwareCommitAncestry;
+        selectedCommitDescendants?: TimeAwareCommitDescendants;
         pointerTimeline?: TimeAwarePointerTimeline;
         selectedRef?: TimeAwareRefDetails;
         selectedRefHistory?: TimeAwareRefHistory;
@@ -915,6 +917,9 @@ codeVerifier,
             : {}),
           ...(extra.selectedCommitAncestry !== undefined
             ? { selectedCommitAncestry: extra.selectedCommitAncestry }
+            : {}),
+          ...(extra.selectedCommitDescendants !== undefined
+            ? { selectedCommitDescendants: extra.selectedCommitDescendants }
             : {}),
           ...(extra.pointerTimeline !== undefined
             ? { pointerTimeline: extra.pointerTimeline }
@@ -1086,6 +1091,15 @@ codeVerifier,
           }),
         )
       : undefined;
+    const selectedCommitDescendants = values.commitId
+      ? await attempt(() =>
+          deps.registryApi.getCommitDescendants(values.commitId, {
+            ...(values.maxDepth ? { maxDepth: Number(values.maxDepth) } : {}),
+            ...(values.maxNodes ? { maxNodes: Number(values.maxNodes) } : {}),
+            ...temporal,
+          }),
+        )
+      : undefined;
     const selectedRef = values.refName
       ? await attempt(() => deps.registryApi.getRef(values.refName, temporal))
       : undefined;
@@ -1112,6 +1126,9 @@ codeVerifier,
         ...(selectedCommitDiff !== undefined ? { selectedCommitDiff } : {}),
         ...(selectedCommitAncestry !== undefined
           ? { selectedCommitAncestry }
+          : {}),
+        ...(selectedCommitDescendants !== undefined
+          ? { selectedCommitDescendants }
           : {}),
         ...(pointerTimeline !== undefined ? { pointerTimeline } : {}),
         ...(selectedRef !== undefined ? { selectedRef } : {}),

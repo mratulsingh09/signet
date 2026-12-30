@@ -6193,6 +6193,139 @@ describe('time-aware registry core', () => {
     }
   });
 
+  it('traverses bounded deterministic commit descendants with filters and truncation', async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'time-aware-descendants-'));
+    try {
+      const graph = new InMemoryGraphStore();
+      const cas = new FsCasArtifactStore(path.join(tmp, 'objects'));
+      const core = buildTimeAwareCore({ graph, cas }).service;
+
+      const c0 = await core.createCommit({
+        commit_id: 'desc-c0',
+        author: 'alice',
+        message: 'root',
+        transaction_time: '2026-03-01T00:00:00Z',
+      });
+      const c1 = await core.createCommit({
+        commit_id: 'desc-c1',
+        author: 'alice',
+        message: 'left',
+        parent_commit_urns: [c0.value.urn],
+        transaction_time: '2026-03-02T00:00:00Z',
+      });
+      const c2 = await core.createCommit({
+        commit_id: 'desc-c2',
+        author: 'alice',
+        message: 'right',
+        parent_commit_urns: [c0.value.urn],
+        transaction_time: '2026-03-14T00:00:00Z',
+      });
+      const merge = await core.createCommit({
+        commit_id: 'desc-merge',
+        author: 'alice',
+        message: 'merge',
+        parent_commit_urns: [c1.value.urn, c2.value.urn],
+        transaction_time: '2026-03-10T00:00:00Z',
+      });
+      const head = await core.createCommit({
+        commit_id: 'desc-head',
+        author: 'alice',
+        message: 'head',
+        parent_commit_urns: [merge.value.urn],
+        transaction_time: '2026-03-12T00:00:00Z',
+      });
+
+      const full = await core.getCommitDescendants({ commit_urn: c0.value.urn });
+      expect(full).not.toBeNull();
+      expect(full!.commit.urn).toBe(c0.value.urn);
+      expect(full!.max_depth).toBe(10);
+      expect(full!.max_nodes).toBe(200);
+      expect(full!.truncated).toBe(false);
+      expect(full!.descendants.map((entry) => [entry.commit.urn, entry.depth])).toEqual([
+        [c1.value.urn, 1],
+        [c2.value.urn, 1],
+        [merge.value.urn, 2],
+        [head.value.urn, 3],
+      ]);
+      expect(full!.child_edges).toEqual([
+        { parent_commit_urn: c0.value.urn, child_commit_urn: c1.value.urn },
+        { parent_commit_urn: c0.value.urn, child_commit_urn: c2.value.urn },
+        { parent_commit_urn: c1.value.urn, child_commit_urn: merge.value.urn },
+        { parent_commit_urn: c2.value.urn, child_commit_urn: merge.value.urn },
+        { parent_commit_urn: merge.value.urn, child_commit_urn: head.value.urn },
+      ]);
+
+      const depthLimited = await core.getCommitDescendants({
+        commit_urn: c0.value.urn,
+        max_depth: 2,
+      });
+      expect(depthLimited!.max_depth).toBe(2);
+      expect(depthLimited!.truncated).toBe(true);
+      expect(depthLimited!.descendants.map((entry) => [entry.commit.urn, entry.depth])).toEqual([
+        [c1.value.urn, 1],
+        [c2.value.urn, 1],
+        [merge.value.urn, 2],
+      ]);
+      expect(depthLimited!.child_edges).toEqual([
+        { parent_commit_urn: c0.value.urn, child_commit_urn: c1.value.urn },
+        { parent_commit_urn: c0.value.urn, child_commit_urn: c2.value.urn },
+        { parent_commit_urn: c1.value.urn, child_commit_urn: merge.value.urn },
+        { parent_commit_urn: c2.value.urn, child_commit_urn: merge.value.urn },
+      ]);
+
+      const nodeLimited = await core.getCommitDescendants({
+        commit_urn: c0.value.urn,
+        max_depth: 5,
+        max_nodes: 3,
+      });
+      expect(nodeLimited!.max_nodes).toBe(3);
+      expect(nodeLimited!.truncated).toBe(true);
+      expect(nodeLimited!.descendants.map((entry) => entry.commit.urn)).toEqual([
+        c1.value.urn,
+        c2.value.urn,
+        merge.value.urn,
+      ]);
+
+      const filtered = await core.getCommitDescendants({
+        commit_urn: c0.value.urn,
+        transaction_as_of: '2026-03-12T00:00:00Z',
+      });
+      expect(filtered!.descendants.map((entry) => [entry.commit.urn, entry.depth])).toEqual([
+        [c1.value.urn, 1],
+        [merge.value.urn, 2],
+        [head.value.urn, 3],
+      ]);
+      expect(filtered!.child_edges).toEqual([
+        { parent_commit_urn: c0.value.urn, child_commit_urn: c1.value.urn },
+        { parent_commit_urn: c1.value.urn, child_commit_urn: merge.value.urn },
+        { parent_commit_urn: merge.value.urn, child_commit_urn: head.value.urn },
+      ]);
+
+      expect(await core.getCommitDescendants({ commit_urn: head.value.urn })).toMatchObject({
+        truncated: false,
+        descendants: [],
+        child_edges: [],
+      });
+      await expect(
+        core.getCommitDescendants({ commit_urn: commitUrn('missing') }),
+      ).resolves.toBeNull();
+      await expect(
+        core.getCommitDescendants({
+          commit_urn: head.value.urn,
+          transaction_as_of: '2026-03-11T00:00:00Z',
+        }),
+      ).resolves.toBeNull();
+      await expect(
+        core.getCommitDescendants({ commit_urn: c0.value.urn, max_depth: 0 }),
+      ).rejects.toMatchObject({ code: 'TIME_AWARE_QUERY_INVALID' });
+      await expect(
+        core.getCommitDescendants({ commit_urn: c0.value.urn, max_nodes: 501 }),
+      ).rejects.toMatchObject({ code: 'TIME_AWARE_QUERY_INVALID' });
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('serves a bounded pointer activity timeline with deterministic ordering and filters', async () => {
     const tmp = await mkdtemp(path.join(os.tmpdir(), 'time-aware-pointer-timeline-'));
     try {

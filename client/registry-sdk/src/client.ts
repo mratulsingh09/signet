@@ -485,6 +485,22 @@ export class RegistryClient {
     );
   }
 
+  async getCommitDescendants(
+    commitId: string,
+    input?: {
+      max_depth?: number;
+      max_nodes?: number;
+      valid_at?: string;
+      transaction_as_of?: string;
+    },
+  ) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/commits/{commitId}/descendants', {
+        params: { path: { commitId }, query: input ?? {} },
+      }),
+    );
+  }
+
   async getPointerTimeline(input?: {
     pointer_kind?: 'ref' | 'workspace';
     pointer_name?: string;

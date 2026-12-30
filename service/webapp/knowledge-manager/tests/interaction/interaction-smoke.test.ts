@@ -561,6 +561,9 @@ function makeRegistryApiClient(): RegistryApiClient {
     getPointerTimeline: async () => {
       throw new Error('getPointerTimeline not stubbed');
     },
+    getCommitDescendants: async (commitId) => {
+      throw new Error(`getCommitDescendants(${commitId}) not stubbed`);
+    },
     listRefs: async () => ({ refs: [] }),
     getRef: async (refName) => {
       throw new Error(`getRef(${refName}) not stubbed`);
