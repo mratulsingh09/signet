@@ -1650,6 +1650,283 @@ describe('transparency log routes', () => {
         }),
       ],
     });
+
+    // The verification read must count the verified note cosignature toward
+    // quorum (same distinct-witness semantics as checkpoint details).
+    const verification = await app.request('/v1/transparency-logs/sg-cosig-log/verification');
+    expect(verification.status).toBe(200);
+    await expect(verification.json()).resolves.toMatchObject({
+      witness_quorum_required: 1,
+      witness_quorum_met: true,
+      verification_status: 'verified',
+      witness_checks: [
+        expect.objectContaining({
+          witness_id: 'witness-cosig',
+          trusted_witness_resolved: true,
+          trusted_key_resolved: true,
+          signature_valid: false,
+          note_cosignature_verified: true,
+          verification_status: 'verified',
+        }),
+      ],
+    });
+  });
+
+  it('revokes an attached witness immediately, rejects reattachment, and recomputes verification', async () => {
+    const { app, token } = await buildTestApp();
+    const checkpointKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/checkpoint-revoke-witness',
+      owner: 'security-team',
+    });
+    const alphaKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/witness-revoke-alpha',
+      owner: 'witness-ops',
+    });
+    await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/witness-revoke-beta',
+      owner: 'witness-ops',
+    });
+    const createLog = (logId: string) =>
+      app.request('/v1/transparency-logs', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          log_id: logId,
+          origin: logId,
+          checkpoint_key_ref: 'kms://registry/checkpoint-revoke-witness',
+          witness_quorum: 1,
+        }),
+      });
+    expect((await createLog('sg-revoke-witness-log')).status).toBe(201);
+    expect((await createLog('sg-revoke-witness-other')).status).toBe(201);
+    const attach = (logId: string, witnessId: string, keyRef: string) =>
+      app.request(`/v1/transparency-logs/${logId}/witnesses`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ witness_id: witnessId, key_ref: keyRef }),
+      });
+    expect((await attach('sg-revoke-witness-log', 'witness-revoke-alpha', 'kms://registry/witness-revoke-alpha')).status).toBe(201);
+    expect((await attach('sg-revoke-witness-log', 'witness-revoke-beta', 'kms://registry/witness-revoke-beta')).status).toBe(201);
+    expect((await attach('sg-revoke-witness-other', 'witness-revoke-alpha', 'kms://registry/witness-revoke-alpha')).status).toBe(200);
+
+    const root = `base64:${leafHash('entry-revoke-witness').toString('base64')}`;
+    const body = checkpointBody('sg-revoke-witness-log', 1, root);
+    const checkpointSignature = `base64:${signBytes(null, Buffer.from(body, 'utf8'), checkpointKey).toString('base64')}`;
+    const alphaSignature = `base64:${signBytes(null, Buffer.from(body, 'utf8'), alphaKey).toString('base64')}`;
+    const createCheckpoint = await app.request('/v1/transparency-logs/sg-revoke-witness-log/checkpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        checkpoint_body: body,
+        checkpoint_signature: checkpointSignature,
+        witness_attestations: [{ witness_id: 'witness-revoke-alpha', signature: alphaSignature }],
+      }),
+    });
+    expect(createCheckpoint.status).toBe(200);
+    const checkpointUrn = (await createCheckpoint.json() as { checkpoint_artifact_urn: string })
+      .checkpoint_artifact_urn;
+
+    const before = await app.request('/v1/transparency-logs/sg-revoke-witness-log/verification');
+    expect(before.status).toBe(200);
+    await expect(before.json()).resolves.toMatchObject({ witness_quorum_met: true, verification_status: 'verified' });
+
+    const gossip = await app.request('/v1/transparency-logs/sg-revoke-witness-log/gossip-events', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        from_witness_id: 'witness-revoke-alpha',
+        to_witness_id: 'witness-revoke-beta',
+        checkpoint_artifact_urn: checkpointUrn,
+      }),
+    });
+    expect(gossip.status).toBe(200);
+
+    const revoke = await app.request(
+      '/v1/transparency-logs/sg-revoke-witness-log/witnesses/witness-revoke-alpha/revoke',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ author: 'security', reason: 'witness key compromise' }),
+      },
+    );
+    expect(revoke.status).toBe(200);
+    await expect(revoke.json()).resolves.toMatchObject({
+      witnesses: expect.arrayContaining([
+        expect.objectContaining({
+          witness_id: 'witness-revoke-alpha',
+          trust_status: 'revoked',
+          revoked_by: 'security',
+          revoked_reason: 'witness key compromise',
+          revoked_at: expect.any(String),
+        }),
+      ]),
+    });
+
+    // Revocation is immediate on every read surface: checkpoint quorum
+    // evidence, verification, log details, and gossip all stop trusting it.
+    const getLog = await app.request('/v1/transparency-logs/sg-revoke-witness-log');
+    await expect(getLog.json()).resolves.toMatchObject({
+      current_checkpoint: {
+        valid_witness_attestation_count: 0,
+        valid_witness_count: 0,
+        witness_quorum_required: 1,
+        witness_quorum_satisfied: false,
+      },
+    });
+    const otherLog = await app.request('/v1/transparency-logs/sg-revoke-witness-other');
+    await expect(otherLog.json()).resolves.toMatchObject({
+      witnesses: [
+        expect.objectContaining({ witness_id: 'witness-revoke-alpha', trust_status: 'revoked' }),
+      ],
+    });
+    const after = await app.request('/v1/transparency-logs/sg-revoke-witness-log/verification');
+    await expect(after.json()).resolves.toMatchObject({
+      witness_quorum_met: false,
+      verification_status: 'witness_quorum_unmet',
+      witness_checks: expect.arrayContaining([
+        expect.objectContaining({
+          witness_id: 'witness-revoke-alpha',
+          trusted_witness_resolved: false,
+          verification_status: 'missing_witness',
+        }),
+        expect.objectContaining({
+          witness_id: 'witness-revoke-beta',
+          trusted_witness_resolved: true,
+          verification_status: 'cryptographic_failure',
+        }),
+      ]),
+    });
+
+    const revokedGossip = await app.request('/v1/transparency-logs/sg-revoke-witness-log/gossip-events', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        from_witness_id: 'witness-revoke-alpha',
+        to_witness_id: 'witness-revoke-beta',
+        checkpoint_artifact_urn: checkpointUrn,
+      }),
+    });
+    expect(revokedGossip.status).toBe(409);
+    await expect(revokedGossip.json()).resolves.toMatchObject({
+      error: { code: 'TRANSPARENCY_GOSSIP_UNTRUSTED_WITNESS' },
+    });
+
+    const reattach = await attach(
+      'sg-revoke-witness-log',
+      'witness-revoke-alpha',
+      'kms://registry/witness-revoke-alpha',
+    );
+    expect(reattach.status).toBe(409);
+    await expect(reattach.json()).resolves.toMatchObject({
+      error: { code: 'TRANSPARENCY_WITNESS_REVOKED' },
+    });
+
+    // Idempotent revoke preserves the original revocation evidence.
+    const again = await app.request(
+      '/v1/transparency-logs/sg-revoke-witness-log/witnesses/witness-revoke-alpha/revoke',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ author: 'someone-else', reason: 'different reason' }),
+      },
+    );
+    expect(again.status).toBe(200);
+    await expect(again.json()).resolves.toMatchObject({
+      witnesses: expect.arrayContaining([
+        expect.objectContaining({
+          witness_id: 'witness-revoke-alpha',
+          trust_status: 'revoked',
+          revoked_by: 'security',
+          revoked_reason: 'witness key compromise',
+        }),
+      ]),
+    });
+
+    const missingWitness = await app.request(
+      '/v1/transparency-logs/sg-revoke-witness-log/witnesses/no-such-witness/revoke',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ author: 'security' }),
+      },
+    );
+    expect(missingWitness.status).toBe(404);
+    await expect(missingWitness.json()).resolves.toMatchObject({
+      error: { code: 'TRANSPARENCY_WITNESS_NOT_FOUND' },
+    });
+    const missingLog = await app.request(
+      '/v1/transparency-logs/no-such-log/witnesses/witness-revoke-alpha/revoke',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ author: 'security' }),
+      },
+    );
+    expect(missingLog.status).toBe(404);
+    await expect(missingLog.json()).resolves.toMatchObject({
+      error: { code: 'TRANSPARENCY_LOG_NOT_FOUND' },
+    });
+  });
+
+  it('does not count witness attestations from witnesses not attached to the log', async () => {
+    const { app, token } = await buildTestApp();
+    const checkpointKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/checkpoint-unattached-witness',
+      owner: 'security-team',
+    });
+    const outsiderKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/witness-unattached',
+      owner: 'witness-ops',
+    });
+    for (const logId of ['sg-unattached-target', 'sg-unattached-other'] as const) {
+      const createLog = await app.request('/v1/transparency-logs', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          log_id: logId,
+          origin: logId,
+          checkpoint_key_ref: 'kms://registry/checkpoint-unattached-witness',
+          witness_quorum: 1,
+        }),
+      });
+      expect(createLog.status).toBe(201);
+    }
+    const attach = await app.request('/v1/transparency-logs/sg-unattached-other/witnesses', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ witness_id: 'witness-unattached', key_ref: 'kms://registry/witness-unattached' }),
+    });
+    expect(attach.status).toBe(201);
+
+    const root = `base64:${leafHash('entry-unattached-witness').toString('base64')}`;
+    const body = checkpointBody('sg-unattached-target', 1, root);
+    const createCheckpoint = await app.request('/v1/transparency-logs/sg-unattached-target/checkpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        checkpoint_body: body,
+        checkpoint_signature: `base64:${signBytes(null, Buffer.from(body, 'utf8'), checkpointKey).toString('base64')}`,
+        witness_attestations: [
+          {
+            witness_id: 'witness-unattached',
+            signature: `base64:${signBytes(null, Buffer.from(body, 'utf8'), outsiderKey).toString('base64')}`,
+          },
+        ],
+      }),
+    });
+    expect(createCheckpoint.status).toBe(200);
+    await expect(createCheckpoint.json()).resolves.toMatchObject({
+      valid_witness_attestation_count: 0,
+      valid_witness_count: 0,
+      witness_quorum_required: 1,
+      witness_quorum_satisfied: false,
+    });
+    const verification = await app.request('/v1/transparency-logs/sg-unattached-target/verification');
+    await expect(verification.json()).resolves.toMatchObject({
+      witness_quorum_met: false,
+      witness_checks: [],
+      verification_status: 'witness_quorum_unmet',
+    });
   });
 
   it('does not let a single witness satisfy quorum twice', async () => {

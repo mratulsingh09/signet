@@ -554,6 +554,9 @@ export type TransparencyLogWitness = {
   witness_id: string;
   key_ref: string;
   trust_status?: string;
+  revoked_at?: string;
+  revoked_by?: string;
+  revoked_reason?: string;
 };
 
 export type TransparencyLogDetails = {

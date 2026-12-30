@@ -2712,9 +2712,23 @@ function renderTransparencyLogPanel(input: {
           details.witnesses.map((witness) => [
             `<code>${escapeHtml(witness.witness_id)}</code>`,
             `<code>${escapeHtml(witness.key_ref)}</code>`,
-            witness.trust_status
-              ? renderTrustStatusBadge(witness.trust_status)
-              : '<span class="muted">—</span>',
+            `${
+              witness.trust_status
+                ? renderTrustStatusBadge(witness.trust_status)
+                : '<span class="muted">—</span>'
+            }${
+              witness.revoked_at || witness.revoked_by || witness.revoked_reason
+                ? `<div class="muted">${
+                    [
+                      witness.revoked_at ? `revoked ${escapeHtml(witness.revoked_at)}` : null,
+                      witness.revoked_by ? `by ${escapeHtml(witness.revoked_by)}` : null,
+                      witness.revoked_reason ? escapeHtml(witness.revoked_reason) : null,
+                    ]
+                      .filter((part): part is string => Boolean(part))
+                      .join(' · ')
+                  }</div>`
+                : ''
+            }`,
             `<code>${escapeHtml(witness.witness_urn)}</code> ${copyButton(witness.witness_urn)}`,
           ]),
           '',

@@ -2250,6 +2250,7 @@ export class DefaultRegistryService implements RegistryService {
     const currentCheckpoint = currentCheckpointArtifactUrn
       ? await this.getTransparencyCheckpointDetails(currentCheckpointArtifactUrn, {
           witness_quorum_required: witnessQuorumRequired,
+          log_urn: node.urn,
         })
       : null;
     const gossipEvents = await this.listTransparencyGossipEvents(node.urn);
@@ -2259,6 +2260,7 @@ export class DefaultRegistryService implements RegistryService {
         checkpointEdges.map((edge) =>
           this.getTransparencyCheckpointDetails(edge.to_urn, {
             witness_quorum_required: witnessQuorumRequired,
+            log_urn: node.urn,
           }),
         ),
       )
@@ -2290,6 +2292,15 @@ export class DefaultRegistryService implements RegistryService {
               key_ref: String(witness.properties['key_ref'] ?? ''),
               ...(typeof witness.properties['trust_status'] === 'string'
                 ? { trust_status: witness.properties['trust_status'] as string }
+                : {}),
+              ...(stringOrUndefined(witness.properties['revoked_at'])
+                ? { revoked_at: String(witness.properties['revoked_at']) }
+                : {}),
+              ...(stringOrUndefined(witness.properties['revoked_by'])
+                ? { revoked_by: String(witness.properties['revoked_by']) }
+                : {}),
+              ...(stringOrUndefined(witness.properties['revoked_reason'])
+                ? { revoked_reason: String(witness.properties['revoked_reason']) }
                 : {}),
             };
           }),
@@ -2361,6 +2372,12 @@ export class DefaultRegistryService implements RegistryService {
     const witnessUrn = transparencyWitnessUrn(input.witness_id);
     const existing = await this.deps.graph.getNode(witnessUrn);
     if (existing) {
+      if (stringOrUndefined(existing.properties['trust_status']) === 'revoked') {
+        throw new RegistryCoreError(
+          'TRANSPARENCY_WITNESS_REVOKED',
+          `Transparency witness ${input.witness_id} is revoked and cannot be attached to a log; register a new witness identity with distinct key material.`,
+        );
+      }
       if (
         stringOrUndefined(existing.properties['key_ref']) !== input.key_ref ||
         stringOrUndefined(existing.properties['witness_type']) !== input.witness_type ||
@@ -2420,6 +2437,61 @@ export class DefaultRegistryService implements RegistryService {
     const updated = await this.getTransparencyLog({ log_id: input.log_id });
     if (!updated) throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found after witness attach.');
     return { value: updated, created: !existing };
+  }
+
+  async revokeTransparencyWitness(
+    input: import('../ports/registry-service.js').RevokeTransparencyWitnessInput,
+  ): Promise<import('../ports/registry-service.js').RegistryTransparencyLogDetails> {
+    const log = await this.getTransparencyLog({ log_id: input.log_id });
+    if (!log) throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found.');
+    const witnessUrn = transparencyWitnessUrn(input.witness_id);
+    const witness = await this.deps.graph.getNode(witnessUrn);
+    const attachedEdges = await this.deps.graph.listEdgesFrom(log.transparency_log.urn, 'sg:trustedByWitness');
+    if (
+      !witness ||
+      witness.entity_type !== 'TRANSPARENCY_WITNESS' ||
+      !attachedEdges.some((edge) => edge.to_urn === witnessUrn)
+    ) {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_WITNESS_NOT_FOUND',
+        'Transparency witness is not attached to this transparency log.',
+      );
+    }
+    if (stringOrUndefined(witness.properties['trust_status']) === 'revoked') {
+      return log;
+    }
+    // Witness identity revocation is immediate and global: the same witness
+    // identity may be attached to multiple logs, and every current
+    // verification/quorum/checkpoint read resolves the witness trust status.
+    await this.deps.graph.upsertNode({
+      urn: witness.urn,
+      entity_type: 'TRANSPARENCY_WITNESS',
+      properties: {
+        ...witness.properties,
+        trust_status: 'revoked',
+        revoked_at: nowIso(),
+        revoked_by: input.author,
+        ...(input.reason ? { revoked_reason: input.reason } : {}),
+      },
+    });
+    const updated = await this.getTransparencyLog({ log_id: input.log_id });
+    if (!updated) throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found after witness revoke.');
+    return updated;
+  }
+
+  /**
+   * Current trust posture of a witness identity: attached-aware callers check
+   * attachment separately; this resolves the witness node's own status/window
+   * and its bound trusted public key material.
+   */
+  private async isTrustedTransparencyWitness(witnessId: string): Promise<boolean> {
+    const witness = await this.deps.graph.getNode(transparencyWitnessUrn(witnessId));
+    if (!witness || witness.entity_type !== 'TRANSPARENCY_WITNESS') return false;
+    if (stringOrUndefined(witness.properties['trust_status']) !== 'trusted') return false;
+    if (!isWithinTrustWindow(witness.properties, nowIso())) return false;
+    const keyRef = stringOrUndefined(witness.properties['key_ref']);
+    if (!keyRef) return false;
+    return Boolean(await this.resolveTrustedPublicKeyMaterial(keyRef));
   }
 
   /**
@@ -2697,12 +2769,20 @@ export class DefaultRegistryService implements RegistryService {
     }
 
     if (input.witness_attestations?.length) {
+      const attachedWitnessEdges = await this.deps.graph.listEdgesFrom(log.transparency_log.urn, 'sg:trustedByWitness');
+      const attachedWitnessUrns = new Set(attachedWitnessEdges.map((edge) => edge.to_urn));
       for (const attestation of input.witness_attestations) {
         const witnessNode = await this.deps.graph.getNode(transparencyWitnessUrn(attestation.witness_id));
-        const witnessKeyRef =
-          witnessNode && witnessNode.entity_type === 'TRANSPARENCY_WITNESS'
-            ? stringOrUndefined(witnessNode.properties['key_ref'])
-            : undefined;
+        const witnessUsable = Boolean(
+          witnessNode &&
+            witnessNode.entity_type === 'TRANSPARENCY_WITNESS' &&
+            attachedWitnessUrns.has(witnessNode.urn) &&
+            stringOrUndefined(witnessNode.properties['trust_status']) === 'trusted' &&
+            isWithinTrustWindow(witnessNode.properties, occurredAt),
+        );
+        const witnessKeyRef = witnessUsable
+          ? stringOrUndefined(witnessNode?.properties['key_ref'])
+          : undefined;
         const witnessKey = witnessKeyRef ? await this.resolveTrustedPublicKeyMaterial(witnessKeyRef) : null;
         const signatureValid =
           witnessKey &&
@@ -2764,6 +2844,7 @@ export class DefaultRegistryService implements RegistryService {
     });
     const created = await this.getTransparencyCheckpointDetails(checkpointArtifactUrn, {
       witness_quorum_required: numberOrUndefined(log.transparency_log.properties['witness_quorum']) ?? 0,
+      log_urn: log.transparency_log.urn,
     });
     if (!created) throw new RegistryCoreError('TRANSPARENCY_CHECKPOINT_INVALID', 'Failed to read stored checkpoint.');
     return created;
@@ -3004,6 +3085,15 @@ export class DefaultRegistryService implements RegistryService {
         'Gossip requires source and target witnesses attached to this transparency log.',
       );
     }
+    if (
+      !(await this.isTrustedTransparencyWitness(input.from_witness_id)) ||
+      !(await this.isTrustedTransparencyWitness(input.to_witness_id))
+    ) {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_GOSSIP_UNTRUSTED_WITNESS',
+        'Gossip requires source and target witnesses that are currently trusted and bound to a trusted in-window key.',
+      );
+    }
     if (!(await this.witnessHasCheckpointEvidence(input.from_witness_id, input.checkpoint_artifact_urn))) {
       throw new RegistryCoreError(
         'TRANSPARENCY_GOSSIP_UNVERIFIED_SOURCE',
@@ -3018,6 +3108,12 @@ export class DefaultRegistryService implements RegistryService {
         throw new RegistryCoreError(
           'TRANSPARENCY_GOSSIP_RELAY_UNVERIFIED',
           `Relaying witness not found: ${input.relayed_by_id}`,
+        );
+      }
+      if (!(await this.isTrustedTransparencyWitness(input.relayed_by_id))) {
+        throw new RegistryCoreError(
+          'TRANSPARENCY_GOSSIP_RELAY_UNVERIFIED',
+          `Relaying witness ${input.relayed_by_id} is not currently trusted and bound to a trusted in-window key.`,
         );
       }
       const relayerSentEdges = await this.deps.graph.listEdgesFrom(relayer.urn, 'sg:sentGossipEvent');
@@ -14135,6 +14231,7 @@ export class DefaultRegistryService implements RegistryService {
     checkpointArtifactUrn: string,
     input?: {
       witness_quorum_required?: number;
+      log_urn?: string;
     },
   ): Promise<import('../ports/registry-service.js').RegistryTransparencyCheckpointDetails | null> {
     const artifactNode = await this.deps.graph.getNode(checkpointArtifactUrn);
@@ -14160,20 +14257,52 @@ export class DefaultRegistryService implements RegistryService {
     const witnessAttestations = await this.deps.graph.listEdgesFrom(checkpointArtifactUrn, 'sg:hasWitnessAttestation');
     // Attestations count by DISTINCT witness, and waxing-style note
     // cosignatures count too (verified against attached witnesses at
-    // ingestion) — the same witness can never satisfy a quorum alone.
+    // ingestion) — the same witness can never satisfy a quorum alone. Counts
+    // are re-evaluated against CURRENT trust posture: a witness must still be
+    // attached to the log, trusted, inside its window, and bound to a
+    // currently-trusted key (revocation is immediate everywhere).
+    const attachedWitnessUrns = input?.log_urn
+      ? new Set(
+          (await this.deps.graph.listEdgesFrom(input.log_urn, 'sg:trustedByWitness')).map((edge) => edge.to_urn),
+        )
+      : null;
+    const witnessCurrentValidity = new Map<string, boolean>();
+    const isWitnessCurrentlyValid = async (witnessId: string): Promise<boolean> => {
+      const cached = witnessCurrentValidity.get(witnessId);
+      if (cached !== undefined) return cached;
+      const witnessNode = await this.deps.graph.getNode(transparencyWitnessUrn(witnessId));
+      let valid = false;
+      if (
+        witnessNode &&
+        witnessNode.entity_type === 'TRANSPARENCY_WITNESS' &&
+        (attachedWitnessUrns === null || attachedWitnessUrns.has(witnessNode.urn)) &&
+        stringOrUndefined(witnessNode.properties['trust_status']) === 'trusted' &&
+        isWithinTrustWindow(witnessNode.properties, nowIso())
+      ) {
+        const keyRef = stringOrUndefined(witnessNode.properties['key_ref']);
+        const key = keyRef ? await this.resolveTrustedPublicKeyMaterial(keyRef) : null;
+        valid = Boolean(key);
+      }
+      witnessCurrentValidity.set(witnessId, valid);
+      return valid;
+    };
     const validWitnessIds = new Set<string>();
     let validAttestationCount = 0;
     for (const edge of witnessAttestations) {
       const att = await this.deps.graph.getNode(edge.to_urn);
       if (att && att.entity_type === 'ARTIFACT' && att.properties['signature_valid'] === true) {
-        validAttestationCount += 1;
         const attestedWitnessId = stringOrUndefined(att.properties['witness_id']);
-        if (attestedWitnessId) validWitnessIds.add(attestedWitnessId);
+        if (attestedWitnessId && (await isWitnessCurrentlyValid(attestedWitnessId))) {
+          validAttestationCount += 1;
+          validWitnessIds.add(attestedWitnessId);
+        }
       }
     }
     for (const signature of signatures) {
       if (signature.verification?.status === 'verified' && signature.verification.witness_id) {
-        validWitnessIds.add(signature.verification.witness_id);
+        if (await isWitnessCurrentlyValid(signature.verification.witness_id)) {
+          validWitnessIds.add(signature.verification.witness_id);
+        }
       }
     }
     const witnessQuorumRequired = input?.witness_quorum_required ?? 0;
@@ -14253,19 +14382,22 @@ export class DefaultRegistryService implements RegistryService {
             message: input.checkpoint_body,
             signature,
           });
+        const witnessId = String(witness.properties['witness_id'] ?? witness.urn);
+        const noteCosignatureVerified = noteSignatures.some(
+          (noteSignature) =>
+            noteSignature.verification?.status === 'verified' &&
+            noteSignature.verification.witness_id === witnessId,
+        );
+        const evidenceValid = Boolean(signatureValid) || noteCosignatureVerified;
         return {
-          witness_id: String(witness.properties['witness_id'] ?? witness.urn),
+          witness_id: witnessId,
           trusted_witness_resolved: true,
           trusted_key_resolved: Boolean(key),
           signature_valid: Boolean(signatureValid),
-          note_cosignature_verified: noteSignatures.some(
-            (noteSignature) =>
-              noteSignature.verification?.status === 'verified' &&
-              noteSignature.verification.witness_id === String(witness.properties['witness_id'] ?? witness.urn),
-          ),
+          note_cosignature_verified: noteCosignatureVerified,
           verification_status: !key
             ? ('missing_key' as const)
-            : !signatureValid
+            : !evidenceValid
               ? ('cryptographic_failure' as const)
               : ('verified' as const),
         };
@@ -14295,7 +14427,9 @@ export class DefaultRegistryService implements RegistryService {
         ) {
           return null;
         }
-        const checkpoint = await this.getTransparencyCheckpointDetails(checkpointArtifactUrn);
+        const checkpoint = await this.getTransparencyCheckpointDetails(checkpointArtifactUrn, {
+          log_urn: logUrn,
+        });
         if (!checkpoint) return null;
         const fallbackPayloadProvenance = buildCheckpointPayloadProvenance({
           checkpoint_body: checkpoint.checkpoint_body,

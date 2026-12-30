@@ -42,6 +42,7 @@ import { CreateTransparencyLogUseCase } from '../application/usecases/create-tra
 import { CreateTransparencyObservationUseCase } from '../application/usecases/create-transparency-observation.js';
 import { CreateTransparencyGossipEventUseCase } from '../application/usecases/create-transparency-gossip-event.js';
 import { CreateTransparencyWitnessUseCase } from '../application/usecases/create-transparency-witness.js';
+import { RevokeTransparencyWitnessUseCase } from '../application/usecases/revoke-transparency-witness.js';
 import { CreateTransparencyCheckpointUseCase } from '../application/usecases/create-transparency-checkpoint.js';
 import { GetAgentUseCase } from '../application/usecases/get-agent.js';
 import { GetPublicKeyUseCase } from '../application/usecases/get-public-key.js';
@@ -366,6 +367,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     createTransparencyObservation: new CreateTransparencyObservationUseCase(registryCore.service),
     createTransparencyGossipEvent: new CreateTransparencyGossipEventUseCase(registryCore.service),
     createTransparencyWitness: new CreateTransparencyWitnessUseCase(registryCore.service),
+    revokeTransparencyWitness: new RevokeTransparencyWitnessUseCase(registryCore.service),
     createTransparencyCheckpoint: new CreateTransparencyCheckpointUseCase(registryCore.service),
     getTransparencyLogTimeline: new GetTransparencyLogTimelineUseCase(registryCore.service),
     getTransparencyLogVerification: new GetTransparencyLogVerificationUseCase(registryCore.service),
