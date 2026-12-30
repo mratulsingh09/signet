@@ -1698,6 +1698,136 @@ describe('time-aware routes', () => {
     }
   });
 
+  it('serves bounded commit merge-base reads with validation and not-found handling', async () => {
+    const { app, deps } = await buildTestApp();
+    const c0 = await deps.timeAwareCore.createCommit({
+      commit_id: 'mb-c0',
+      author: 'pablo',
+      message: 'root',
+      transaction_time: '2026-03-01T00:00:00Z',
+    });
+    const a1 = await deps.timeAwareCore.createCommit({
+      commit_id: 'mb-a1',
+      author: 'pablo',
+      message: 'a1',
+      parent_commit_urns: [c0.value.urn],
+      transaction_time: '2026-03-02T00:00:00Z',
+    });
+    await deps.timeAwareCore.createCommit({
+      commit_id: 'mb-a2',
+      author: 'pablo',
+      message: 'a2',
+      parent_commit_urns: [a1.value.urn],
+      transaction_time: '2026-03-03T00:00:00Z',
+    });
+    const b1 = await deps.timeAwareCore.createCommit({
+      commit_id: 'mb-b1',
+      author: 'pablo',
+      message: 'b1',
+      parent_commit_urns: [c0.value.urn],
+      transaction_time: '2026-03-04T00:00:00Z',
+    });
+    await deps.timeAwareCore.createCommit({
+      commit_id: 'mb-b2',
+      author: 'pablo',
+      message: 'b2',
+      parent_commit_urns: [b1.value.urn],
+      transaction_time: '2026-03-05T00:00:00Z',
+    });
+
+    const base = await app.request(
+      '/v1/time-aware/commits/mb-a2/merge-base?other_commit_id=mb-b2',
+    );
+    expect(base.status, await base.clone().text()).toBe(200);
+    await expect(base.json()).resolves.toMatchObject({
+      commit: { urn: 'urn:sg:commit:mb-a2' },
+      other_commit: { urn: 'urn:sg:commit:mb-b2' },
+      max_depth: 10,
+      max_nodes: 200,
+      truncated: false,
+      merge_bases: [
+        {
+          commit: { urn: 'urn:sg:commit:mb-c0' },
+          depth_from_commit: 2,
+          depth_from_other: 2,
+        },
+      ],
+    });
+
+    const ancestor = await app.request(
+      '/v1/time-aware/commits/mb-a2/merge-base?other_commit_id=mb-a1&max_depth=1&max_nodes=5',
+    );
+    expect(ancestor.status).toBe(200);
+    await expect(ancestor.json()).resolves.toMatchObject({
+      max_depth: 1,
+      max_nodes: 5,
+      merge_bases: [
+        {
+          commit: { urn: 'urn:sg:commit:mb-a1' },
+          depth_from_commit: 1,
+          depth_from_other: 0,
+        },
+      ],
+    });
+
+    const self = await app.request(
+      '/v1/time-aware/commits/mb-a2/merge-base?other_commit_id=mb-a2',
+    );
+    expect(self.status).toBe(200);
+    await expect(self.json()).resolves.toMatchObject({
+      merge_bases: [
+        {
+          commit: { urn: 'urn:sg:commit:mb-a2' },
+          depth_from_commit: 0,
+          depth_from_other: 0,
+        },
+      ],
+    });
+
+    const temporal = await app.request(
+      '/v1/time-aware/commits/mb-a2/merge-base?other_commit_id=mb-b2&transaction_as_of=2026-03-04T00:00:00Z',
+    );
+    expect(temporal.status).toBe(404);
+    await expect(temporal.json()).resolves.toMatchObject({
+      error: { code: 'COMMIT_BASE_NOT_FOUND' },
+    });
+
+    const missingFocus = await app.request(
+      '/v1/time-aware/commits/missing/merge-base?other_commit_id=mb-a1',
+    );
+    expect(missingFocus.status).toBe(404);
+    await expect(missingFocus.json()).resolves.toMatchObject({
+      error: { code: 'COMMIT_NOT_FOUND' },
+    });
+
+    const missingOther = await app.request(
+      '/v1/time-aware/commits/mb-a2/merge-base?other_commit_id=missing',
+    );
+    expect(missingOther.status).toBe(404);
+    await expect(missingOther.json()).resolves.toMatchObject({
+      error: { code: 'COMMIT_BASE_NOT_FOUND' },
+    });
+
+    for (const query of [
+      '',
+      'other_commit_id=',
+      'other_commit_id=mb-b2&max_depth=0',
+      'other_commit_id=mb-b2&max_depth=26',
+      'other_commit_id=mb-b2&max_nodes=0',
+      'other_commit_id=mb-b2&max_nodes=501',
+      'other_commit_id=mb-b2&valid_at=nope',
+      'other_commit_id=mb-b2&other_commit_id=mb-b1',
+    ]) {
+      const invalid = await app.request(
+        `/v1/time-aware/commits/mb-a2/merge-base${query ? `?${query}` : ''}`,
+      );
+      expect(invalid.status, query).toBe(400);
+      await expect(invalid.json()).resolves.toMatchObject({
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
   it('serves a read-only bounded pointer activity timeline with filters and validation', async () => {
     const { app, deps } = await buildTestApp();
     const c0 = await deps.timeAwareCore.createCommit({

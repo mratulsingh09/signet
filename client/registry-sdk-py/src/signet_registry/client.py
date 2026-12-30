@@ -545,6 +545,29 @@ class RegistryClient:
             ),
         )
 
+    def get_commit_merge_base(
+        self,
+        commit_id: str,
+        other_commit_id: str,
+        *,
+        max_depth: Optional[int] = None,
+        max_nodes: Optional[int] = None,
+        valid_at: Optional[str] = None,
+        transaction_as_of: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/time-aware/commits/{_segment(commit_id)}/merge-base",
+            _without_none(
+                {
+                    "other_commit_id": other_commit_id,
+                    "max_depth": max_depth,
+                    "max_nodes": max_nodes,
+                    "valid_at": valid_at,
+                    "transaction_as_of": transaction_as_of,
+                }
+            ),
+        )
+
     def get_pointer_timeline(
         self,
         *,

@@ -9,6 +9,7 @@ import {
   type TimeAwareCommitAncestry,
   type TimeAwareCommitDescendants,
   type TimeAwareCommitDetails,
+  type TimeAwareCommitMergeBase,
   type TimeAwareCommitDiff,
   type TimeAwarePointerTimeline,
   type TimeAwareRefDetails,
@@ -123,6 +124,20 @@ const commitDescendantsFixture: TimeAwareCommitDescendants = {
   truncated: false,
   descendants: [{ commit: commitChild, depth: 1 }],
   child_edges: [{ parent_commit_urn: commitMain.urn, child_commit_urn: commitChild.urn }],
+};
+const commitMergeBaseFixture: TimeAwareCommitMergeBase = {
+  commit: commitMain,
+  other_commit: commitChild,
+  max_depth: 10,
+  max_nodes: 200,
+  truncated: false,
+  merge_bases: [
+    {
+      commit: commitParent,
+      depth_from_commit: 1,
+      depth_from_other: 1,
+    },
+  ],
 };
 const pointerTimelineFixture: TimeAwarePointerTimeline = {
   entries: [
@@ -254,6 +269,11 @@ function makeTimeAwareApp(
       commitId: string,
       opts?: AncestryOpts,
     ) => Promise<TimeAwareCommitDescendants>;
+    getCommitMergeBase?: (
+      commitId: string,
+      otherCommitId: string,
+      opts?: AncestryOpts,
+    ) => Promise<TimeAwareCommitMergeBase>;
     getPointerTimeline?: (opts?: TimelineOpts) => Promise<TimeAwarePointerTimeline>;
     listRefs?: (opts?: RefFilterOpts) => Promise<{ refs: TimeAwareSummary[] }>;
     getRef?: (refName: string, opts?: TemporalOpts) => Promise<TimeAwareRefDetails>;
@@ -291,6 +311,11 @@ function makeTimeAwareApp(
       commitId: string;
       opts: AncestryOpts | undefined;
     }>,
+    getCommitMergeBases: [] as Array<{
+      commitId: string;
+      otherCommitId: string;
+      opts: AncestryOpts | undefined;
+    }>,
     getRefs: [] as Array<{ refName: string; opts: TemporalOpts | undefined }>,
     getRefHistories: [] as Array<{ refName: string; opts: TemporalOpts | undefined }>,
     getTags: [] as Array<{ tagName: string; opts: TemporalOpts | undefined }>,
@@ -325,6 +350,17 @@ function makeTimeAwareApp(
       calls.getCommitDescendants.push({ commitId, opts });
       if (options.getCommitDescendants) return await options.getCommitDescendants(commitId, opts);
       return commitDescendantsFixture;
+    },
+    getCommitMergeBase: async (
+      commitId: string,
+      otherCommitId: string,
+      opts?: AncestryOpts,
+    ) => {
+      calls.getCommitMergeBases.push({ commitId, otherCommitId, opts });
+      if (options.getCommitMergeBase) {
+        return await options.getCommitMergeBase(commitId, otherCommitId, opts);
+      }
+      return commitMergeBaseFixture;
     },
     getPointerTimeline: async (opts?: TimelineOpts) => {
       calls.getPointerTimelines.push(opts);
@@ -434,6 +470,7 @@ describe('HttpRegistryApiClient time-aware reads', () => {
         else if (pathname === '/v1/time-aware/commits/c%2F1/diff') body = commitDiffFixture;
         else if (pathname === '/v1/time-aware/commits/c%2F1/ancestry') body = commitAncestryFixture;
         else if (pathname === '/v1/time-aware/commits/c%2F1/descendants') body = commitDescendantsFixture;
+        else if (pathname === '/v1/time-aware/commits/c%2F1/merge-base') body = commitMergeBaseFixture;
         else if (pathname === '/v1/time-aware/timeline') body = pointerTimelineFixture;
         else if (pathname.startsWith('/v1/time-aware/commits/')) body = commitDetailsFixture;
         else if (pathname === '/v1/time-aware/refs') body = { refs: [refMain] };
@@ -495,6 +532,14 @@ describe('HttpRegistryApiClient time-aware reads', () => {
       }),
     ).resolves.toEqual(commitDescendantsFixture);
     await expect(
+      client.getCommitMergeBase('c/1', 'c/0', {
+        maxDepth: 3,
+        maxNodes: 50,
+        validAt: '2026-03-03T00:00:00Z',
+        transactionAsOf: '2026-03-10T00:00:00Z',
+      }),
+    ).resolves.toEqual(commitMergeBaseFixture);
+    await expect(
       client.getPointerTimeline({
         pointerKind: 'ref',
         pointerName: 'main',
@@ -555,6 +600,7 @@ describe('HttpRegistryApiClient time-aware reads', () => {
       `${apiOrigin}/v1/time-aware/commits/c%2F1/diff?base_commit_id=c-root&valid_at=2026-03-03T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/commits/c%2F1/ancestry?max_depth=3&max_nodes=50&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/commits/c%2F1/descendants?max_depth=3&max_nodes=50&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z`,
+      `${apiOrigin}/v1/time-aware/commits/c%2F1/merge-base?other_commit_id=c%2F0&max_depth=3&max_nodes=50&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/timeline?pointer_kind=ref&pointer_name=main&author=alice&since=2026-03-01T00%3A00%3A00Z&until=2026-03-10T00%3A00%3A00Z&limit=10&offset=2&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/refs?commit_urn=urn%3Asg%3Acommit%3Ac-main&valid_at=2026-03-03T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/refs/refs%2Fmain?valid_at=2026-03-03T00%3A00%3A00Z`,
@@ -611,6 +657,7 @@ describe('GET /time-aware', () => {
     expect(calls.workspaces).toEqual([{}]);
     expect(calls.getCommits).toEqual([]);
     expect(calls.getCommitDescendants).toEqual([]);
+    expect(calls.getCommitMergeBases).toEqual([]);
     expect(calls.getRefs).toEqual([]);
     expect(calls.getTags).toEqual([]);
     expect(calls.getWorkspaces).toEqual([]);
@@ -627,6 +674,7 @@ describe('GET /time-aware', () => {
       ['base_commit_urn', 500],
       ['commit_id', 500],
       ['base_commit_id', 500],
+      ['other_commit_id', 500],
       ['max_depth', 2],
       ['max_nodes', 3],
       ['pointer_kind', 20],
@@ -688,7 +736,7 @@ describe('GET /time-aware', () => {
     const { app, calls } = makeTimeAwareApp();
 
     const res = await app.request(
-      '/time-aware?valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z&commit_urn=urn%3Asg%3Acommit%3Ac-main&base_commit_urn=urn%3Asg%3Acommit%3Ac-main&commit_id=c-main&base_commit_id=c-root&max_depth=3&max_nodes=50&pointer_kind=ref&pointer_name=main&author=alice&since=2026-03-01T00%3A00%3A00Z&until=2026-03-10T00%3A00%3A00Z&limit=10&offset=2&ref_name=main&tag_name=v1&workspace_id=ws-1',
+      '/time-aware?valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z&commit_urn=urn%3Asg%3Acommit%3Ac-main&base_commit_urn=urn%3Asg%3Acommit%3Ac-main&commit_id=c-main&base_commit_id=c-root&other_commit_id=c-child&max_depth=3&max_nodes=50&pointer_kind=ref&pointer_name=main&author=alice&since=2026-03-01T00%3A00%3A00Z&until=2026-03-10T00%3A00%3A00Z&limit=10&offset=2&ref_name=main&tag_name=v1&workspace_id=ws-1',
     );
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -768,6 +816,18 @@ describe('GET /time-aware', () => {
         },
       },
     ]);
+    expect(calls.getCommitMergeBases).toEqual([
+      {
+        commitId: 'c-main',
+        otherCommitId: 'c-child',
+        opts: {
+          maxDepth: 3,
+          maxNodes: 50,
+          validAt: '2026-03-03T00:00:00Z',
+          transactionAsOf: '2026-03-10T00:00:00Z',
+        },
+      },
+    ]);
     expect(calls.getRefs).toEqual([
       {
         refName: 'main',
@@ -820,6 +880,15 @@ describe('GET /time-aware', () => {
     expect(html).toContain(
       'Bounded breadth-first reverse-lineage descendants (max depth 10, max nodes 200); no matching descendants fell outside the requested bounds.',
     );
+    expect(html).toContain('id="time-aware-commit-merge-base-panel"');
+    expect(html).toContain(
+      'Commit merge base <code>c-main</code> and <code>c-child</code>',
+    );
+    expect(html).toContain('id="time-aware-commit-merge-base"');
+    expect(html).toContain(
+      'Bounded breadth-first lowest common ancestors (max depth 10, max nodes 200); no matching ancestors fell outside the requested bounds.',
+    );
+    expect(html).toContain('value="c-child"');
     expect(html).toContain('id="time-aware-pointer-timeline-panel"');
     expect(html).toContain('id="time-aware-pointer-timeline-table"');
     expect(html).toContain('Showing 2 of 2 matching entries (limit 50, offset 0, no more entries)');
@@ -1007,6 +1076,7 @@ describe('GET /time-aware', () => {
       ['commit_urn', 'Commit URN must be at most 500 characters.'],
       ['base_commit_urn', 'Base commit URN must be at most 500 characters.'],
       ['commit_id', 'Commit id must be at most 500 characters.'],
+      ['other_commit_id', 'Other commit id must be at most 500 characters.'],
       ['pointer_name', 'pointer_name must be at most 500 characters.'],
       ['author', 'author must be at most 200 characters.'],
       ['ref_name', 'Ref name must be at most 500 characters.'],
@@ -1082,6 +1152,7 @@ describe('GET /time-aware', () => {
       getCommitDiffs: [],
       getCommitAncestries: [],
       getCommitDescendants: [],
+      getCommitMergeBases: [],
       getPointerTimelines: [],
       getRefs: [],
       getRefHistories: [],
@@ -1242,6 +1313,24 @@ describe('GET /time-aware', () => {
     expect(descendantsFailureHtml).not.toContain('id="time-aware-commit-descendants-panel"');
     expect(descendantsFailureHtml).toContain('id="time-aware-commit-ancestry-panel"');
     expect(descendantsFailureHtml).toContain('Selected commit <code>c-main</code>');
+
+    const mergeBaseFailure = makeTimeAwareApp({
+      getCommitMergeBase: async () => {
+        throw new RegistryApiError(
+          'Commit merge base unavailable.',
+          503,
+          'COMMIT_MERGE_BASE_UNAVAILABLE',
+        );
+      },
+    });
+    const mergeBaseFailureRes = await mergeBaseFailure.app.request(
+      '/time-aware?commit_id=c-main&other_commit_id=c-child',
+    );
+    expect(mergeBaseFailureRes.status).toBe(503);
+    const mergeBaseFailureHtml = await mergeBaseFailureRes.text();
+    expect(mergeBaseFailureHtml).toContain('Commit merge base unavailable.');
+    expect(mergeBaseFailureHtml).not.toContain('id="time-aware-commit-merge-base-panel"');
+    expect(mergeBaseFailureHtml).toContain('id="time-aware-commit-descendants-panel"');
 
     const timelineFailure = makeTimeAwareApp({
       getPointerTimeline: async () => {

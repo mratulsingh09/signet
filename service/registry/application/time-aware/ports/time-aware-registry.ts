@@ -48,6 +48,26 @@ export type TimeAwareCommitDescendants = {
   child_edges: TimeAwareCommitChildEdge[];
 };
 
+export const TIME_AWARE_COMMIT_MERGE_BASE_DEFAULT_DEPTH = 10;
+export const TIME_AWARE_COMMIT_MERGE_BASE_MAX_DEPTH = 25;
+export const TIME_AWARE_COMMIT_MERGE_BASE_DEFAULT_NODES = 200;
+export const TIME_AWARE_COMMIT_MERGE_BASE_MAX_NODES = 500;
+
+export type TimeAwareCommitMergeBaseEntry = {
+  commit: TimeAwareSummary;
+  depth_from_commit: number;
+  depth_from_other: number;
+};
+
+export type TimeAwareCommitMergeBase = {
+  commit: TimeAwareSummary;
+  other_commit: TimeAwareSummary;
+  max_depth: number;
+  max_nodes: number;
+  truncated: boolean;
+  merge_bases: TimeAwareCommitMergeBaseEntry[];
+};
+
 export const TIME_AWARE_POINTER_TIMELINE_DEFAULT_LIMIT = 50;
 export const TIME_AWARE_POINTER_TIMELINE_MAX_LIMIT = 200;
 
@@ -544,6 +564,14 @@ export interface TimeAwareRegistry {
       max_nodes?: number;
     } & TimeAwareTemporalQuery,
   ): Promise<TimeAwareCommitDescendants | null>;
+  getCommitMergeBase(
+    input: {
+      commit_urn: string;
+      other_commit_urn: string;
+      max_depth?: number;
+      max_nodes?: number;
+    } & TimeAwareTemporalQuery,
+  ): Promise<TimeAwareCommitMergeBase | null>;
   getPointerTimeline(input?: TimeAwarePointerTimelineQuery): Promise<TimeAwarePointerTimeline>;
   listCommits(input?: TimeAwareTemporalQuery): Promise<{ commits: TimeAwareSummary[] }>;
 

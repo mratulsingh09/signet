@@ -513,6 +513,7 @@ export function buildApp(deps: AppDependencies) {
         'GET /v1/time-aware/commits/:commitId/diff',
         'GET /v1/time-aware/commits/:commitId/ancestry',
         'GET /v1/time-aware/commits/:commitId/descendants',
+        'GET /v1/time-aware/commits/:commitId/merge-base',
         'GET /v1/time-aware/timeline',
         'GET /v1/time-aware/refs',
         'POST /v1/time-aware/refs',

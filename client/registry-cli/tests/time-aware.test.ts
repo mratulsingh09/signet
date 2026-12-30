@@ -184,6 +184,33 @@ describe('time-aware CLI parsing', () => {
     expect(
       parseArgs([
         'time-aware',
+        'commits',
+        'merge-base',
+        '--commit-id',
+        'c1',
+        '--other-commit-id',
+        'c0',
+        '--max-depth',
+        '3',
+        '--max-nodes',
+        '50',
+        '--valid-at',
+        '2026-03-03T00:00:00Z',
+      ]),
+    ).toEqual({
+      group: 'time-aware',
+      action: 'commits-merge-base',
+      args: {
+        'commit-id': 'c1',
+        'other-commit-id': 'c0',
+        'max-depth': '3',
+        'max-nodes': '50',
+        'valid-at': '2026-03-03T00:00:00Z',
+      },
+    });
+    expect(
+      parseArgs([
+        'time-aware',
         'timeline',
         'get',
         '--pointer-kind',
@@ -475,6 +502,12 @@ describe('HttpRegistryOperatorApiClient time-aware reads', () => {
       validAt: '2026-03-03T00:00:00Z',
       transactionAsOf: '2026-03-10T00:00:00Z',
     });
+    await client.getCommitMergeBase('c/1', 'c/0', {
+      maxDepth: 3,
+      maxNodes: 50,
+      validAt: '2026-03-03T00:00:00Z',
+      transactionAsOf: '2026-03-10T00:00:00Z',
+    });
     await client.getPointerTimeline({
       pointerKind: 'ref',
       pointerName: 'main',
@@ -514,6 +547,7 @@ describe('HttpRegistryOperatorApiClient time-aware reads', () => {
       'https://api.example.test/v1/time-aware/gc-jobs/job%2F1/reclamation-approvals',
       'https://api.example.test/v1/time-aware/commits/c%2F1/ancestry?max_depth=3&max_nodes=50&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z',
       'https://api.example.test/v1/time-aware/commits/c%2F0/descendants?max_depth=3&max_nodes=50&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z',
+      'https://api.example.test/v1/time-aware/commits/c%2F1/merge-base?other_commit_id=c%2F0&max_depth=3&max_nodes=50&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z',
       'https://api.example.test/v1/time-aware/timeline?pointer_kind=ref&pointer_name=main&author=alice&since=2026-03-01T00%3A00%3A00Z&until=2026-03-10T00%3A00%3A00Z&limit=10&offset=2&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z',
     ]);
     for (const call of calls) {
@@ -616,6 +650,22 @@ describe('runTimeAwareCommand', () => {
       },
       url: 'https://api.example.test/v1/time-aware/commits/c0/descendants?max_depth=3&max_nodes=50&transaction_as_of=2026-03-10T00%3A00%3A00Z',
       payload: { commit: { urn: 'urn:sg:commit:c0', properties: {} }, descendants: [] },
+    },
+    {
+      action: 'commits-merge-base',
+      args: {
+        'commit-id': 'c1',
+        'other-commit-id': 'c0',
+        'max-depth': '3',
+        'max-nodes': '50',
+        'transaction-as-of': '2026-03-10T00:00:00Z',
+      },
+      url: 'https://api.example.test/v1/time-aware/commits/c1/merge-base?other_commit_id=c0&max_depth=3&max_nodes=50&transaction_as_of=2026-03-10T00%3A00%3A00Z',
+      payload: {
+        commit: { urn: 'urn:sg:commit:c1', properties: {} },
+        other_commit: { urn: 'urn:sg:commit:c0', properties: {} },
+        merge_bases: [],
+      },
     },
     {
       action: 'timeline-get',
@@ -909,6 +959,30 @@ describe('runTimeAwareCommand', () => {
       action: 'commits-descendants',
       name: 'invalid descendants max nodes',
       args: { 'commit-id': 'c0', 'max-nodes': '0' },
+      message: /--max-nodes must be an integer between 1 and 500/,
+    },
+    {
+      action: 'commits-merge-base',
+      name: 'missing merge-base commit id',
+      args: { 'other-commit-id': 'c0' },
+      message: /missing required --commit-id/,
+    },
+    {
+      action: 'commits-merge-base',
+      name: 'missing merge-base other commit id',
+      args: { 'commit-id': 'c1' },
+      message: /missing required --other-commit-id/,
+    },
+    {
+      action: 'commits-merge-base',
+      name: 'invalid merge-base max depth',
+      args: { 'commit-id': 'c1', 'other-commit-id': 'c0', 'max-depth': '26' },
+      message: /--max-depth must be an integer between 1 and 25/,
+    },
+    {
+      action: 'commits-merge-base',
+      name: 'invalid merge-base max nodes',
+      args: { 'commit-id': 'c1', 'other-commit-id': 'c0', 'max-nodes': '0' },
       message: /--max-nodes must be an integer between 1 and 500/,
     },
     {
@@ -1297,7 +1371,7 @@ describe('runTimeAwareCommand', () => {
   });
 
   it('exports usage strings for every action', () => {
-    expect(Object.keys(TIME_AWARE_USAGE)).toHaveLength(41);
+    expect(Object.keys(TIME_AWARE_USAGE)).toHaveLength(42);
     expect(TIME_AWARE_USAGE['commits-create']).toBe(
       'registry-operator time-aware commits create --file <json> --api-token <token>',
     );
@@ -1318,6 +1392,9 @@ describe('runTimeAwareCommand', () => {
     );
     expect(TIME_AWARE_USAGE['commits-descendants']).toBe(
       'registry-operator time-aware commits descendants --commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>] [--valid-at <iso>] [--transaction-as-of <iso>]',
+    );
+    expect(TIME_AWARE_USAGE['commits-merge-base']).toBe(
+      'registry-operator time-aware commits merge-base --commit-id <id> --other-commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>] [--valid-at <iso>] [--transaction-as-of <iso>]',
     );
     expect(TIME_AWARE_USAGE['timeline-get']).toBe(
       'registry-operator time-aware timeline get [--pointer-kind ref|workspace] [--pointer-name <name>] [--author <name>] [--since <iso>] [--until <iso>] [--valid-at <iso>] [--transaction-as-of <iso>] [--limit 1..200] [--offset >=0]',

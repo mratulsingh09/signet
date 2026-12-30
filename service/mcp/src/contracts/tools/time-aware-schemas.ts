@@ -147,6 +147,21 @@ export const TimeAwareCommitDescendantsSchema = z.object({
   child_edges: z.array(TimeAwareCommitChildEdgeSchema),
 });
 
+export const TimeAwareCommitMergeBaseEntrySchema = z.object({
+  commit: TimeAwareSummarySchema,
+  depth_from_commit: z.number().int().min(0).max(25),
+  depth_from_other: z.number().int().min(0).max(25),
+});
+
+export const TimeAwareCommitMergeBaseSchema = z.object({
+  commit: TimeAwareSummarySchema,
+  other_commit: TimeAwareSummarySchema,
+  max_depth: z.number().int().min(1).max(25),
+  max_nodes: z.number().int().min(1).max(500),
+  truncated: z.boolean(),
+  merge_bases: z.array(TimeAwareCommitMergeBaseEntrySchema),
+});
+
 export const TimeAwarePointerTimelineEntrySchema = z.object({
   pointer_kind: z.enum(['ref', 'workspace']),
   pointer_name: z.string().min(1).max(500),

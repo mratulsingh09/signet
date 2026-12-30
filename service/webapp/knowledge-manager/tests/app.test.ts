@@ -2713,6 +2713,11 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
     getCommitDescendants: async (commitId) => {
       throw new Error(`getCommitDescendants(${commitId}) not stubbed`);
     },
+    getCommitMergeBase: async (commitId, otherCommitId) => {
+      throw new Error(
+        `getCommitMergeBase(${commitId}, ${otherCommitId}) not stubbed`,
+      );
+    },
     listRefs: async () => ({ refs: [] }),
     getRef: async (refName) => {
       throw new Error(`getRef(${refName}) not stubbed`);

@@ -60,6 +60,7 @@ import type {
   TimeAwareCommitDescendants,
   TimeAwareCommitDetails,
   TimeAwareCommitDiff,
+  TimeAwareCommitMergeBase,
   TimeAwareManifestDelta,
   TimeAwarePointerTimeline,
   TimeAwareGcJobDetails,
@@ -4534,6 +4535,7 @@ type TimeAwareFormValues = {
   baseCommitUrn?: string;
   commitId?: string;
   baseCommitId?: string;
+  otherCommitId?: string;
   maxDepth?: string;
   maxNodes?: string;
   pointerKind?: string;
@@ -4594,6 +4596,13 @@ const TIME_AWARE_FIELDS: Array<{
     key: 'baseCommitId',
     name: 'base_commit_id',
     label: 'Base commit id for diff (optional; defaults to the single parent)',
+    placeholder: 'c0',
+    maxLength: 500,
+  },
+  {
+    key: 'otherCommitId',
+    name: 'other_commit_id',
+    label: 'Other commit id for merge base (optional; requires commit id)',
     placeholder: 'c0',
     maxLength: 500,
   },
@@ -5041,6 +5050,46 @@ function renderTimeAwareCommitDescendantsPanel(input: {
   </section>`;
 }
 
+function renderTimeAwareCommitMergeBasePanel(input: {
+  mergeBase: TimeAwareCommitMergeBase;
+  requestedCommitId: string;
+  requestedOtherCommitId: string;
+}): string {
+  const commitId =
+    timeAwareEntityId(input.mergeBase.commit, 'commit_id', 'urn:sg:commit:') ||
+    input.requestedCommitId;
+  const otherCommitId =
+    timeAwareEntityId(input.mergeBase.other_commit, 'commit_id', 'urn:sg:commit:') ||
+    input.requestedOtherCommitId;
+  const mergeBases =
+    input.mergeBase.merge_bases.length === 0
+      ? '<p class="muted">No common ancestor within the requested bounds.</p>'
+      : renderTable(
+          ['Commit URN', 'Depth from first', 'Depth from other', 'Properties'],
+          input.mergeBase.merge_bases.map((entry) => [
+            `<code>${escapeHtml(entry.commit.urn)}</code> ${copyButton(entry.commit.urn)}`,
+            escapeHtml(String(entry.depth_from_commit)),
+            escapeHtml(String(entry.depth_from_other)),
+            renderTimeAwareProperties(entry.commit.properties),
+          ]),
+          '',
+          'time-aware-commit-merge-base',
+        );
+  return `<section class="panel" id="time-aware-commit-merge-base-panel">
+    <h2>Commit merge base <code>${escapeHtml(commitId)}</code> and <code>${escapeHtml(
+      otherCommitId,
+    )}</code></h2>
+    <p class="muted">Bounded breadth-first lowest common ancestors (max depth ${escapeHtml(
+      String(input.mergeBase.max_depth),
+    )}, max nodes ${escapeHtml(String(input.mergeBase.max_nodes))})${
+      input.mergeBase.truncated
+        ? '; result truncated by the requested bounds.'
+        : '; no matching ancestors fell outside the requested bounds.'
+    } Optional temporal filters apply to commit visibility.</p>
+    ${mergeBases}
+  </section>`;
+}
+
 function renderTimeAwarePointerTimelinePanel(input: {
   timeline: TimeAwarePointerTimeline;
   values: TimeAwareFormValues;
@@ -5176,6 +5225,7 @@ export function renderTimeAware(input: {
   selectedCommitDiff?: TimeAwareCommitDiff;
   selectedCommitAncestry?: TimeAwareCommitAncestry;
   selectedCommitDescendants?: TimeAwareCommitDescendants;
+  selectedCommitMergeBase?: TimeAwareCommitMergeBase;
   pointerTimeline?: TimeAwarePointerTimeline;
   selectedRef?: TimeAwareRefDetails;
   selectedRefHistory?: TimeAwareRefHistory;
@@ -5274,6 +5324,13 @@ export function renderTimeAware(input: {
     ? renderTimeAwareCommitDescendantsPanel({
         descendants: input.selectedCommitDescendants,
         requestedCommitId: values.commitId ?? '',
+      })
+    : '';
+  const selectedCommitMergeBaseSection = input.selectedCommitMergeBase
+    ? renderTimeAwareCommitMergeBasePanel({
+        mergeBase: input.selectedCommitMergeBase,
+        requestedCommitId: values.commitId ?? '',
+        requestedOtherCommitId: values.otherCommitId ?? '',
       })
     : '';
   const pointerTimelineSection = input.pointerTimeline
@@ -5396,6 +5453,7 @@ export function renderTimeAware(input: {
       ${selectedCommitDiffSection}
       ${selectedCommitAncestrySection}
       ${selectedCommitDescendantsSection}
+      ${selectedCommitMergeBaseSection}
       ${pointerTimelineSection}
       ${refSection}
       ${selectedRefSection}
