@@ -15,6 +15,7 @@ import { FsCasArtifactStore } from '../../../registry/domain/signet/db/graph/fre
 import { SparqlGraphStore } from '../../../registry/domain/signet/db/graph/freeform/registry/sparql-graph-store.js';
 import { runGovernanceBackendPack } from '../support/governance-backend-pack.js';
 import { runTimeAwareBackendPack } from '../support/time-aware-backend-pack.js';
+import { runTransparencyBackendPack } from '../support/transparency-backend-pack.js';
 import { runTufBackendPack } from '../support/tuf-backend-pack.js';
 
 const enabled = process.env['ENABLE_LIVE_SPARQL_E2E'] === '1';
@@ -348,6 +349,36 @@ describe('API live SPARQL e2e', () => {
         'urn:sg:skill-version:skill:pack-sparql-live@v1',
       );
       expect(summary.governance_log_tree_size).toBeGreaterThan(0);
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+      await clearAll(updateUrl, username, password);
+    }
+  }, 60_000);
+
+  maybeIt('passes the shared transparency/witness validation pack against a real SPARQL endpoint', async () => {
+    if (!queryUrl || !updateUrl || !username || !password) {
+      throw new Error(
+        'REGISTRY_SPARQL_QUERY_URL, REGISTRY_SPARQL_UPDATE_URL, REGISTRY_SPARQL_USERNAME, and REGISTRY_SPARQL_PASSWORD are required.',
+      );
+    }
+    await clearAll(updateUrl, username, password);
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'api-live-sparql-transparency-pack-'));
+    try {
+      const graph = new SparqlGraphStore({
+        query_url: queryUrl,
+        update_url: updateUrl,
+        username,
+        password,
+      });
+      const cas = new FsCasArtifactStore(path.join(tmp, 'objects'));
+      const summary = await runTransparencyBackendPack({
+        label: 'sparql-live',
+        graph,
+        cas,
+      });
+      expect(summary.log_id).toBe('pack-transparency-sparql-live');
+      expect(summary.verification_status_before).toBe('verified');
+      expect(summary.verification_status_after_revocation).toBe('consistency_failure');
     } finally {
       await rm(tmp, { recursive: true, force: true });
       await clearAll(updateUrl, username, password);
