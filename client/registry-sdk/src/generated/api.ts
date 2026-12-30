@@ -18235,6 +18235,117 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time-aware/commits/{commitId}/merge-base": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    valid_at?: string;
+                    transaction_as_of?: string;
+                    other_commit_id: string;
+                    max_depth?: number;
+                    max_nodes?: number;
+                };
+                header?: never;
+                path: {
+                    commitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Get bounded deterministic commit merge bases */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            commit: {
+                                urn: string;
+                                properties: {
+                                    [key: string]: unknown;
+                                };
+                            };
+                            other_commit: {
+                                urn: string;
+                                properties: {
+                                    [key: string]: unknown;
+                                };
+                            };
+                            max_depth: number;
+                            max_nodes: number;
+                            truncated: boolean;
+                            merge_bases: {
+                                commit: {
+                                    urn: string;
+                                    properties: {
+                                        [key: string]: unknown;
+                                    };
+                                };
+                                depth_from_commit: number;
+                                depth_from_other: number;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid commit merge-base query parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Commit or other commit not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time-aware/timeline": {
         parameters: {
             query?: never;

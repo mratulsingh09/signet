@@ -66,6 +66,7 @@ import {
   type TimeAwareCommitAncestry,
   type TimeAwareCommitDescendants,
   type TimeAwareCommitDetails,
+  type TimeAwareCommitMergeBase,
   type TimeAwareCommitDiff,
   type TimeAwareGcJobDetails,
   type TimeAwareGcJobExecutions,
@@ -872,6 +873,7 @@ codeVerifier,
       baseCommitId: (c.req.query('base_commit_id') ?? '').trim(),
       maxDepth: (c.req.query('max_depth') ?? '').trim(),
       maxNodes: (c.req.query('max_nodes') ?? '').trim(),
+      otherCommitId: (c.req.query('other_commit_id') ?? '').trim(),
       pointerKind: (c.req.query('pointer_kind') ?? '').trim(),
       pointerName: (c.req.query('pointer_name') ?? '').trim(),
       author: (c.req.query('author') ?? '').trim(),
@@ -894,6 +896,7 @@ codeVerifier,
         selectedCommitDiff?: TimeAwareCommitDiff;
         selectedCommitAncestry?: TimeAwareCommitAncestry;
         selectedCommitDescendants?: TimeAwareCommitDescendants;
+        selectedCommitMergeBase?: TimeAwareCommitMergeBase;
         pointerTimeline?: TimeAwarePointerTimeline;
         selectedRef?: TimeAwareRefDetails;
         selectedRefHistory?: TimeAwareRefHistory;
@@ -920,6 +923,9 @@ codeVerifier,
             : {}),
           ...(extra.selectedCommitDescendants !== undefined
             ? { selectedCommitDescendants: extra.selectedCommitDescendants }
+            : {}),
+          ...(extra.selectedCommitMergeBase !== undefined
+            ? { selectedCommitMergeBase: extra.selectedCommitMergeBase }
             : {}),
           ...(extra.pointerTimeline !== undefined
             ? { pointerTimeline: extra.pointerTimeline }
@@ -958,6 +964,7 @@ codeVerifier,
       ['Base commit URN', values.baseCommitUrn],
       ['Commit id', values.commitId],
       ['Base commit id', values.baseCommitId],
+      ['Other commit id', values.otherCommitId],
       ['Ref name', values.refName],
       ['Tag name', values.tagName],
       ['Workspace id', values.workspaceId],
@@ -1100,6 +1107,16 @@ codeVerifier,
           }),
         )
       : undefined;
+    const selectedCommitMergeBase =
+      values.commitId && values.otherCommitId
+        ? await attempt(() =>
+            deps.registryApi.getCommitMergeBase(values.commitId, values.otherCommitId, {
+              ...(values.maxDepth ? { maxDepth: Number(values.maxDepth) } : {}),
+              ...(values.maxNodes ? { maxNodes: Number(values.maxNodes) } : {}),
+              ...temporal,
+            }),
+          )
+        : undefined;
     const selectedRef = values.refName
       ? await attempt(() => deps.registryApi.getRef(values.refName, temporal))
       : undefined;
@@ -1129,6 +1146,9 @@ codeVerifier,
           : {}),
         ...(selectedCommitDescendants !== undefined
           ? { selectedCommitDescendants }
+          : {}),
+        ...(selectedCommitMergeBase !== undefined
+          ? { selectedCommitMergeBase }
           : {}),
         ...(pointerTimeline !== undefined ? { pointerTimeline } : {}),
         ...(selectedRef !== undefined ? { selectedRef } : {}),

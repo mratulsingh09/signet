@@ -68,6 +68,10 @@ import type {
   RegistryGetCommitDescendantsOutput,
 } from '../../contracts/tools/registry-get-commit-descendants.js';
 import type {
+  RegistryGetCommitMergeBaseInput,
+  RegistryGetCommitMergeBaseOutput,
+} from '../../contracts/tools/registry-get-commit-merge-base.js';
+import type {
   RegistryGetPointerTimelineInput,
   RegistryGetPointerTimelineOutput,
 } from '../../contracts/tools/registry-get-pointer-timeline.js';
@@ -398,6 +402,10 @@ export interface RegistryConnector {
     input: RegistryGetCommitDescendantsInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetCommitDescendantsOutput>;
+  getCommitMergeBase(
+    input: RegistryGetCommitMergeBaseInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetCommitMergeBaseOutput>;
   getPointerTimeline(
     input: RegistryGetPointerTimelineInput,
     ctx: ExecutionContext,

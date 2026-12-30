@@ -1042,6 +1042,21 @@ export type TimeAwareCommitDescendants = {
   child_edges: TimeAwareCommitChildEdge[];
 };
 
+export type TimeAwareCommitMergeBaseEntry = {
+  commit: TimeAwareSummary;
+  depth_from_commit: number;
+  depth_from_other: number;
+};
+
+export type TimeAwareCommitMergeBase = {
+  commit: TimeAwareSummary;
+  other_commit: TimeAwareSummary;
+  max_depth: number;
+  max_nodes: number;
+  truncated: boolean;
+  merge_bases: TimeAwareCommitMergeBaseEntry[];
+};
+
 export type TimeAwarePointerTimelineEntry = {
   pointer_kind: 'ref' | 'workspace';
   pointer_name: string;
@@ -1812,6 +1827,16 @@ export interface RegistryApiClient {
       transactionAsOf?: string;
     },
   ): Promise<TimeAwareCommitDescendants>;
+  getCommitMergeBase(
+    commitId: string,
+    otherCommitId: string,
+    opts?: {
+      maxDepth?: number;
+      maxNodes?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    },
+  ): Promise<TimeAwareCommitMergeBase>;
   getPointerTimeline(opts?: {
     pointerKind?: 'ref' | 'workspace';
     pointerName?: string;
@@ -2381,6 +2406,24 @@ export class HttpRegistryApiClient implements RegistryApiClient {
   ): Promise<TimeAwareCommitDescendants> {
     return await this.fetchJson(
       `/v1/time-aware/commits/${encodeURIComponent(commitId)}/descendants${timeAwareQuery(opts ?? {})}`,
+    );
+  }
+
+  async getCommitMergeBase(
+    commitId: string,
+    otherCommitId: string,
+    opts?: {
+      maxDepth?: number;
+      maxNodes?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    },
+  ): Promise<TimeAwareCommitMergeBase> {
+    return await this.fetchJson(
+      `/v1/time-aware/commits/${encodeURIComponent(commitId)}/merge-base${timeAwareQuery({
+        otherCommitId,
+        ...(opts ?? {}),
+      })}`,
     );
   }
 
@@ -3124,6 +3167,7 @@ function timeAwareQuery(params: {
   baseCommitUrn?: string;
   baseCommitId?: string;
   baseManifestId?: string;
+  otherCommitId?: string;
   maxDepth?: number;
   maxNodes?: number;
   pointerKind?: 'ref' | 'workspace';
@@ -3141,6 +3185,7 @@ function timeAwareQuery(params: {
   if (params.baseCommitUrn) query.set('base_commit_urn', params.baseCommitUrn);
   if (params.baseCommitId) query.set('base_commit_id', params.baseCommitId);
   if (params.baseManifestId) query.set('base_manifest_id', params.baseManifestId);
+  if (params.otherCommitId) query.set('other_commit_id', params.otherCommitId);
   if (params.maxDepth !== undefined) query.set('max_depth', String(params.maxDepth));
   if (params.maxNodes !== undefined) query.set('max_nodes', String(params.maxNodes));
   if (params.pointerKind) query.set('pointer_kind', params.pointerKind);

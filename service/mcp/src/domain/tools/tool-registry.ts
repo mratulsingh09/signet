@@ -55,6 +55,10 @@ import {
   RegistryGetCommitDescendantsOutputSchema,
 } from '../../contracts/tools/registry-get-commit-descendants.js';
 import {
+  RegistryGetCommitMergeBaseInputSchema,
+  RegistryGetCommitMergeBaseOutputSchema,
+} from '../../contracts/tools/registry-get-commit-merge-base.js';
+import {
   RegistryGetPointerTimelineInputSchema,
   RegistryGetPointerTimelineOutputSchema,
 } from '../../contracts/tools/registry-get-pointer-timeline.js';
@@ -566,6 +570,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetCommitDescendantsInputSchema,
         outputSchema: RegistryGetCommitDescendantsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetCommitMergeBase,
+        version: '1.0.0',
+        description:
+          'Read-only bounded time-aware commit merge-base query for commit_id and other_commit_id: deterministic breadth-first ancestor traversal in URN order bounded by max_depth (1..25, default 10) and max_nodes (1..500, default 200), returning lowest common ancestors with depth_from_commit/depth_from_other and truncated=true when matching ancestors fall outside the bounds. Optional ISO-like valid_at/transaction_as_of filters commit visibility. Missing commits or hidden other commits return COMMIT_NOT_FOUND; invalid parameters return VALIDATION_ERROR; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetCommitMergeBaseInputSchema,
+        outputSchema: RegistryGetCommitMergeBaseOutputSchema,
       },
       {
         name: ToolName.RegistryGetPointerTimeline,

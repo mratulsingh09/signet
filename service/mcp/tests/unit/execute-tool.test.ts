@@ -37,6 +37,7 @@ const noopRegistryConnector = {
     getCommitAncestry: vi.fn(),
     getPointerTimeline: vi.fn(),
     getCommitDescendants: vi.fn(),
+    getCommitMergeBase: vi.fn(),
   listRefs: vi.fn(),
   getRef: vi.fn(),
   listRefHistory: vi.fn(),

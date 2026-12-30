@@ -51,12 +51,18 @@ import {
   TIME_AWARE_COMMIT_DESCENDANTS_DEFAULT_NODES,
   TIME_AWARE_COMMIT_DESCENDANTS_MAX_DEPTH,
   TIME_AWARE_COMMIT_DESCENDANTS_MAX_NODES,
+  TIME_AWARE_COMMIT_MERGE_BASE_DEFAULT_DEPTH,
+  TIME_AWARE_COMMIT_MERGE_BASE_DEFAULT_NODES,
+  TIME_AWARE_COMMIT_MERGE_BASE_MAX_DEPTH,
+  TIME_AWARE_COMMIT_MERGE_BASE_MAX_NODES,
   TIME_AWARE_POINTER_TIMELINE_DEFAULT_LIMIT,
   TIME_AWARE_POINTER_TIMELINE_MAX_LIMIT,
   type TimeAwareCommitAncestry,
   type TimeAwareCommitAncestryEdge,
   type TimeAwareCommitChildEdge,
   type TimeAwareCommitDescendants,
+  type TimeAwareCommitMergeBase,
+  type TimeAwareCommitMergeBaseEntry,
   type TimeAwarePointerKind,
   type TimeAwarePointerTimeline,
   type TimeAwarePointerTimelineEntry,
@@ -574,6 +580,185 @@ export class DefaultTimeAwareRegistry implements TimeAwareRegistry {
           left.parent_commit_urn.localeCompare(right.parent_commit_urn) ||
           left.child_commit_urn.localeCompare(right.child_commit_urn),
       ),
+    };
+  }
+
+  async getCommitMergeBase(
+    input: {
+      commit_urn: string;
+      other_commit_urn: string;
+      max_depth?: number;
+      max_nodes?: number;
+    } & TimeAwareTemporalQuery,
+  ): Promise<TimeAwareCommitMergeBase | null> {
+    const maxDepth = input.max_depth ?? TIME_AWARE_COMMIT_MERGE_BASE_DEFAULT_DEPTH;
+    const maxNodes = input.max_nodes ?? TIME_AWARE_COMMIT_MERGE_BASE_DEFAULT_NODES;
+    if (
+      !Number.isSafeInteger(maxDepth) ||
+      maxDepth < 1 ||
+      maxDepth > TIME_AWARE_COMMIT_MERGE_BASE_MAX_DEPTH
+    ) {
+      throw new TimeAwareRegistryError(
+        'TIME_AWARE_QUERY_INVALID',
+        `max_depth must be an integer between 1 and ${TIME_AWARE_COMMIT_MERGE_BASE_MAX_DEPTH}.`,
+      );
+    }
+    if (
+      !Number.isSafeInteger(maxNodes) ||
+      maxNodes < 1 ||
+      maxNodes > TIME_AWARE_COMMIT_MERGE_BASE_MAX_NODES
+    ) {
+      throw new TimeAwareRegistryError(
+        'TIME_AWARE_QUERY_INVALID',
+        `max_nodes must be an integer between 1 and ${TIME_AWARE_COMMIT_MERGE_BASE_MAX_NODES}.`,
+      );
+    }
+    const commit = await this.deps.graph.getNode(input.commit_urn);
+    if (!commit || commit.entity_type !== 'COMMIT' || !matchesTemporalQuery(commit, input)) {
+      return null;
+    }
+    const otherCommit = await this.deps.graph.getNode(input.other_commit_urn);
+    if (
+      !otherCommit ||
+      otherCommit.entity_type !== 'COMMIT' ||
+      !matchesTemporalQuery(otherCommit, input)
+    ) {
+      throw new TimeAwareRegistryError(
+        'COMMIT_BASE_NOT_FOUND',
+        `Other commit not found: ${input.other_commit_urn}`,
+      );
+    }
+    const focus = toSummary(commit);
+    const other = toSummary(otherCommit);
+    if (focus.urn === other.urn) {
+      return {
+        commit: focus,
+        other_commit: other,
+        max_depth: maxDepth,
+        max_nodes: maxNodes,
+        truncated: false,
+        merge_bases: [
+          {
+            commit: focus,
+            depth_from_commit: 0,
+            depth_from_other: 0,
+          },
+        ],
+      };
+    }
+    const collectAncestors = async (start: TimeAwareSummary) => {
+      const visited = new Map<string, { commit: TimeAwareSummary; depth: number }>([
+        [start.urn, { commit: start, depth: 0 }],
+      ]);
+      const queue: Array<{ commit: TimeAwareSummary; depth: number }> = [
+        { commit: start, depth: 0 },
+      ];
+      const parents = new Map<string, Set<string>>();
+      const addParentEdge = (childUrn: string, parentUrn: string) => {
+        let values = parents.get(childUrn);
+        if (!values) {
+          values = new Set();
+          parents.set(childUrn, values);
+        }
+        values.add(parentUrn);
+      };
+      let truncated = false;
+      for (let cursor = 0; cursor < queue.length; cursor += 1) {
+        const current = queue[cursor]!;
+        const parentEdges = await this.deps.graph.listEdgesFrom(
+          current.commit.urn,
+          'sg:parentCommit',
+        );
+        const parentUrns = [...new Set(parentEdges.map((edge) => edge.to_urn))].sort();
+        for (const parentUrn of parentUrns) {
+          const parent = await this.deps.graph.getNode(parentUrn);
+          if (
+            !parent ||
+            parent.entity_type !== 'COMMIT' ||
+            !matchesTemporalQuery(parent, input)
+          ) {
+            continue;
+          }
+          if (current.depth >= maxDepth) {
+            if (visited.has(parentUrn)) {
+              addParentEdge(current.commit.urn, parentUrn);
+            } else {
+              truncated = true;
+            }
+            continue;
+          }
+          if (visited.has(parentUrn)) {
+            addParentEdge(current.commit.urn, parentUrn);
+            continue;
+          }
+          if (visited.size - 1 >= maxNodes) {
+            truncated = true;
+            continue;
+          }
+          const entry = { commit: toSummary(parent), depth: current.depth + 1 };
+          visited.set(parentUrn, entry);
+          queue.push(entry);
+          addParentEdge(current.commit.urn, parentUrn);
+        }
+      }
+      return { visited, parents, truncated };
+    };
+    const left = await collectAncestors(focus);
+    const right = await collectAncestors(other);
+    const common = new Set<string>();
+    for (const urn of left.visited.keys()) {
+      if (right.visited.has(urn)) common.add(urn);
+    }
+    const combinedParents = new Map<string, Set<string>>();
+    for (const source of [left.parents, right.parents]) {
+      for (const [child, parentSet] of source) {
+        let existing = combinedParents.get(child);
+        if (!existing) {
+          existing = new Set();
+          combinedParents.set(child, existing);
+        }
+        for (const parent of parentSet) existing.add(parent);
+      }
+    }
+    const nonLowest = new Set<string>();
+    for (const startUrn of common) {
+      const seen = new Set<string>([startUrn]);
+      const stack = [...(combinedParents.get(startUrn) ?? [])];
+      while (stack.length > 0) {
+        const next = stack.pop()!;
+        if (seen.has(next)) continue;
+        seen.add(next);
+        if (common.has(next)) nonLowest.add(next);
+        for (const parent of combinedParents.get(next) ?? []) {
+          if (!seen.has(parent)) stack.push(parent);
+        }
+      }
+    }
+    const mergeBases: TimeAwareCommitMergeBaseEntry[] = [];
+    for (const urn of common) {
+      if (nonLowest.has(urn)) continue;
+      const fromLeft = left.visited.get(urn);
+      const fromRight = right.visited.get(urn);
+      if (!fromLeft || !fromRight) continue;
+      mergeBases.push({
+        commit: fromLeft.commit,
+        depth_from_commit: fromLeft.depth,
+        depth_from_other: fromRight.depth,
+      });
+    }
+    mergeBases.sort(
+      (a, b) =>
+        a.depth_from_commit - b.depth_from_commit ||
+        a.depth_from_other - b.depth_from_other ||
+        a.commit.urn.localeCompare(b.commit.urn),
+    );
+    return {
+      commit: focus,
+      other_commit: other,
+      max_depth: maxDepth,
+      max_nodes: maxNodes,
+      truncated: left.truncated || right.truncated,
+      merge_bases: mergeBases,
     };
   }
 

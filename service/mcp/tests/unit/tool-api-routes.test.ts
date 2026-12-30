@@ -52,6 +52,7 @@ describe('Tool API routes', () => {
       'registry.get_commit_diff',
       'registry.get_commit_ancestry',
       'registry.get_commit_descendants',
+      'registry.get_commit_merge_base',
       'registry.get_pointer_timeline',
       'registry.list_refs',
       'registry.get_ref',

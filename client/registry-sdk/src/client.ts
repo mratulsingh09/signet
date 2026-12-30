@@ -501,6 +501,26 @@ export class RegistryClient {
     );
   }
 
+  async getCommitMergeBase(
+    commitId: string,
+    otherCommitId: string,
+    input?: {
+      max_depth?: number;
+      max_nodes?: number;
+      valid_at?: string;
+      transaction_as_of?: string;
+    },
+  ) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/commits/{commitId}/merge-base', {
+        params: {
+          path: { commitId },
+          query: { other_commit_id: otherCommitId, ...(input ?? {}) },
+        },
+      }),
+    );
+  }
+
   async getPointerTimeline(input?: {
     pointer_kind?: 'ref' | 'workspace';
     pointer_name?: string;
