@@ -1,0 +1,451 @@
+import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync, sign as signBytes } from 'node:crypto';
+
+import type { RegistryService } from '../../../registry/application/ports/registry-service.js';
+import { DefaultRegistryService } from '../../../registry/application/services/default-registry-service.js';
+import {
+  wrapArtifactStoreWithWriteGate,
+  wrapGraphStoreWithWriteGate,
+  type GraphWriteGate,
+} from '../../../registry/application/services/graph-write-gate.js';
+import { HeuristicLlmValidator } from '../../../registry/application/services/llm-validator.js';
+import type { ArtifactStore } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
+import type { GraphStore } from '../../../registry/domain/signet/db/graph/freeform/registry/graph-store.js';
+
+export type GovernanceBackendPackOptions = {
+  /** Label used for ids/content so failures identify the backend run. */
+  label: string;
+  graph: GraphStore;
+  cas: ArtifactStore;
+  /**
+   * Optional reopen hook simulating a new adapter/process over the same
+   * durable backend. The pack re-reads policy/ontology/key/skill/lifecycle/
+   * provenance/revalidation/governance-log state through a fresh registry
+   * service over the reopened graph.
+   */
+  reopen?: () => Promise<GraphStore>;
+  /** Optional shared write gate to exercise the serialized composition path. */
+  write_gate?: GraphWriteGate;
+};
+
+export type GovernanceBackendPackSummary = {
+  skill_key: string;
+  skill_version_urn: string;
+  artifact_sha256: string;
+  ontology_version: string;
+  declared_ontology_version: string;
+  ontology_canonical_rdf_sha256: string;
+  policy_version: string;
+  key_ref: string;
+  publication_envelope_sha256: string;
+  canonical_rdf_sha256: string;
+  certification_evidence_sha256: string;
+  declaration_sha256: string;
+  auto_revalidation_job_id: string;
+  governance_log_tree_size: number;
+  governance_event_count: number;
+};
+
+/**
+ * Reusable persistence/conformance scenario for the registry's governance and
+ * certification plane: trusted key + ontology + policy registration, skill
+ * validation/publish/sign/certify with strict gates, publication verification
+ * and provenance evidence, ontology-current declaration with automatic
+ * ontology-impact revalidation job creation/execution, internal governance
+ * Merkle log replay, and optional reopen persistence checks.
+ */
+export async function runGovernanceBackendPack(
+  options: GovernanceBackendPackOptions,
+): Promise<GovernanceBackendPackSummary> {
+  const suffix = options.label.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 40) || 'backend';
+  const skillKey = `skill:pack-${suffix}`;
+  const version = 1;
+  const author = 'pack-author';
+  const publisher = author;
+  const ontologyVersion = `pack-ontology-${suffix}/v1`;
+  const declaredOntologyVersion = `pack-ontology-${suffix}/v2`;
+  const policyVersion = `pack-policy-${suffix}/v1`;
+  const keyRef = `kms://pack/${suffix}`;
+  const declarationId = `pack-declaration-${suffix}`;
+
+  const buildStores = (graph: GraphStore) => ({
+    graph: options.write_gate
+      ? wrapGraphStoreWithWriteGate(graph, options.write_gate)
+      : graph,
+    cas: options.write_gate
+      ? wrapArtifactStoreWithWriteGate(options.cas, options.write_gate)
+      : options.cas,
+  });
+  const buildService = (graph: GraphStore): RegistryService => {
+    const stores = buildStores(graph);
+    return new DefaultRegistryService({
+      graph: stores.graph,
+      cas: stores.cas,
+      llmValidator: new HeuristicLlmValidator(),
+    });
+  };
+
+  const service = buildService(options.graph);
+
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const key = await service.createTrustedPublicKey({
+    key_ref: keyRef,
+    algorithm: 'ed25519',
+    public_key_pem: publicKeyPem,
+    owner: publisher,
+    trust_scope: 'skill-publication',
+  });
+  assert.equal(key.value.public_key.properties['trust_status'], 'trusted');
+
+  const ontology = await service.createOntologyPackage({
+    ontology_version: ontologyVersion,
+    author,
+    description: 'Governance backend pack ontology',
+    ontology: {
+      kind: 'skill_area',
+      concepts: [{ id: 'analyze' }, { id: 'summarize' }],
+      disjoint: [],
+    },
+  });
+  assert.match(ontology.value.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
+  const ontologyV2 = await service.createOntologyPackage({
+    ontology_version: declaredOntologyVersion,
+    supersedes_ontology_version: ontologyVersion,
+    author,
+    description: 'Governance backend pack ontology successor',
+    ontology: {
+      kind: 'skill_area',
+      concepts: [{ id: 'analyze' }, { id: 'summarize' }, { id: 'plan' }],
+      disjoint: [],
+    },
+  });
+  assert.equal(ontologyV2.value.supersedes_ontology_version, ontologyVersion);
+
+  const policy = await service.createPolicyPackage({
+    policy_version: policyVersion,
+    author,
+    description: 'Governance backend pack policy',
+    shapes: {
+      shapes: [{ id: 'pack/governance', target: { entity_type: 'SKILL_VERSION' } }],
+      require_validation: true,
+      require_signature: true,
+      require_trusted_publisher: true,
+      required_ontology_version: ontologyVersion,
+    },
+  });
+  assert.ok(policy.value.gates);
+  assert.equal(policy.value.gates.require_validation, true);
+  assert.equal(policy.value.gates.require_signature, true);
+  assert.equal(policy.value.gates.require_trusted_publisher, true);
+  assert.equal(policy.value.gates.required_ontology_version, ontologyVersion);
+
+  await service.createSkill({
+    skill_key: skillKey,
+    display_name: 'Governance Pack Skill',
+    description: 'Governance backend validation pack fixture.',
+  });
+  const draft = await service.createSkillDraft({
+    skill_key: skillKey,
+    author,
+    artifact: {
+      content: `# Governance pack skill ${suffix}\n`,
+      encoding: 'utf8',
+      original_path: `skills/pack-${suffix}.md`,
+    },
+    capability_claims: ['analyze'],
+    governance: {
+      publisher,
+      policy_version: policyVersion,
+      ontology_version: ontologyVersion,
+    },
+  });
+  assert.equal(draft.result.skill_version.properties['lifecycle_status'], 'draft');
+  const artifactSha = String(draft.result.skill_version.properties['artifact_sha256']);
+  assert.match(artifactSha, /^[0-9a-f]{64}$/);
+
+  const validated = await service.validateSkillVersion({
+    skill_key: skillKey,
+    version,
+    author,
+  });
+  assert.equal(validated.task.task.properties['status'], 'completed');
+  assert.equal(
+    validated.result.skill_version.properties['lifecycle_status'],
+    'validated',
+  );
+  const validationReportUrn =
+    validated.result.governance_artifacts.find(
+      (artifact) => artifact.role === 'validation_report',
+    )?.artifact_urn ?? '';
+  assert.match(validationReportUrn, /^urn:sg:artifact:sha256:[0-9a-f]{64}$/);
+
+  const published = await service.publishSkillVersion({
+    skill_key: skillKey,
+    version,
+    author,
+  });
+  assert.equal(published.result.skill_version.properties['lifecycle_status'], 'published');
+
+  const envelope = await service.getSkillPublicationEnvelope({
+    skill_key: skillKey,
+    version,
+  });
+  assert.ok(envelope);
+  assert.ok(envelope.canonical_rdf_sha256);
+  const artifactContent = `# Governance pack skill ${suffix}\n`;
+  assert.equal(
+    createHash('sha256').update(artifactContent, 'utf8').digest('hex'),
+    artifactSha,
+  );
+  const signature = `base64:${signBytes(
+    null,
+    Buffer.from(envelope.canonical_json, 'utf8'),
+    privateKey,
+  ).toString('base64')}`;
+  const signatureRecord = await service.createSkillDetachedSignature({
+    skill_key: skillKey,
+    version,
+    signer: publisher,
+    key_ref: keyRef,
+    algorithm: 'ed25519',
+    signature,
+  });
+  assert.equal(signatureRecord.key_ref, keyRef);
+  assert.equal(signatureRecord.envelope_sha256, envelope.canonical_json_sha256);
+
+  const certified = await service.certifySkillVersion({
+    skill_key: skillKey,
+    version,
+    author,
+    governance: {
+      policy_version: policyVersion,
+      ontology_version: ontologyVersion,
+    },
+  });
+  assert.equal(
+    certified.result.skill_version.properties['lifecycle_status'],
+    'certified',
+  );
+  assert.equal(
+    certified.result.skill_version.properties['certification_ontology_version'],
+    ontologyVersion,
+  );
+  const certificationEvidenceSha = String(
+    certified.result.skill_version.properties['certification_evidence_sha256'],
+  );
+  assert.match(certificationEvidenceSha, /^[0-9a-f]{64}$/);
+
+  const skillVersionUrn = `urn:sg:skill-version:${skillKey}@v${version}`;
+  assert.equal(certified.result.skill_version.urn, skillVersionUrn);
+  const verification = await service.getPublicationVerification({
+    publication_urn: skillVersionUrn,
+  });
+  assert.ok(verification);
+  assert.equal(verification.verification_status, 'verified');
+  assert.equal(verification.all_detached_signatures_verified, true);
+  assert.equal(verification.publication_envelope_artifact_present, true);
+  assert.equal(verification.publication_envelope_artifact_sha256_matches, true);
+  assert.equal(verification.live_envelope_matches_frozen_artifact, false);
+  assert.equal(verification.signature_checks.length, 1);
+  assert.equal(verification.signature_checks[0]?.key_ref, keyRef);
+  assert.equal(verification.signature_checks[0]?.cryptographic_verification_passed, true);
+
+  const provenance = await service.getPublicationProvenance({
+    publication_urn: skillVersionUrn,
+  });
+  assert.ok(provenance);
+  assert.match(provenance.evidence.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
+  assert.ok(provenance.replay.some((entry) => entry.operation === 'certify'));
+
+  const declaration = await service.declareOntologyCurrent({
+    declaration_id: declarationId,
+    action: 'declare',
+    expected_current_declaration_sha256: null,
+    rationale: 'Declare the pack ontology successor current for revalidation coverage.',
+    ontology_version: declaredOntologyVersion,
+    declared_by: author,
+    declared_by_type: 'operator',
+    ontology_kind: 'skill_area',
+  });
+  assert.equal(declaration.created, true);
+  assert.equal(declaration.declaration.ontology_kind, 'skill_area');
+  assert.ok(declaration.auto_revalidation_job);
+  assert.equal(declaration.auto_revalidation_job.created, true);
+  const jobId = String(
+    declaration.auto_revalidation_job.revalidation_job.properties['job_id'],
+  );
+  assert.match(jobId, /^ontology-impact-skill_area-[0-9a-f]{64}$/);
+  assert.equal(
+    declaration.auto_revalidation_job.revalidation_job.properties['status'],
+    'planned',
+  );
+
+  const executed = await service.executeRevalidationJob({
+    job_id: jobId,
+    author,
+  });
+  assert.equal(executed.properties['status'], 'completed');
+  assert.equal(executed.properties['scope'], 'ontology_impact');
+  assert.equal(executed.properties['ontology_kind'], 'skill_area');
+  assert.equal(executed.properties['execution_mode'], 'revalidate');
+  assert.equal(executed.properties['candidate_count'], 1);
+  assert.equal(executed.properties['passed_count'], 1);
+  assert.equal(executed.properties['failed_count'], 0);
+
+  const logState = await service.getGovernanceLogState();
+  assert.ok(logState.tree_size > 0);
+  assert.match(logState.root_hash ?? '', /^[0-9a-f]{64}$/);
+  const replay = await service.replayGovernanceLog();
+  assert.equal(replay.consistent, true);
+  assert.equal(replay.tree_size, logState.tree_size);
+  const events = await service.getGovernanceEvents({ publication_urn: skillVersionUrn, limit: 200 });
+  assert.ok(events.events.length >= 3);
+  assert.ok(events.events.some((event) => event.event_type.includes('publish')));
+  assert.ok(events.events.some((event) => event.event_type.includes('certify')));
+  const provenanceAtReopen = await service.getPublicationProvenance({
+    publication_urn: skillVersionUrn,
+  });
+  assert.ok(provenanceAtReopen);
+
+  if (options.reopen) {
+    const reopenedGraph = await options.reopen();
+    const reopened = buildService(reopenedGraph);
+
+    const persistedKey = await reopened.getTrustedPublicKey({ key_ref: keyRef });
+    assert.ok(persistedKey);
+    assert.equal(persistedKey.public_key.properties['owner'], publisher);
+    assert.equal(persistedKey.public_key.properties['trust_status'], 'trusted');
+    const posture = await reopened.getTrustRootPosture();
+    assert.ok(posture.keys.some((entry) => entry.key_ref === keyRef));
+
+    const persistedOntology = await reopened.getOntologyPackage({
+      ontology_version: ontologyVersion,
+    });
+    assert.ok(persistedOntology);
+    assert.equal(
+      persistedOntology.canonical_rdf_sha256,
+      ontology.value.canonical_rdf_sha256,
+    );
+    assert.equal(persistedOntology.artifact_urn, ontology.value.artifact_urn);
+    const persistedOntologyV2 = await reopened.getOntologyPackage({
+      ontology_version: declaredOntologyVersion,
+    });
+    assert.ok(persistedOntologyV2);
+    assert.equal(
+      persistedOntologyV2.supersedes_ontology_version,
+      ontologyVersion,
+    );
+    assert.equal(
+      persistedOntologyV2.canonical_rdf_sha256,
+      ontologyV2.value.canonical_rdf_sha256,
+    );
+
+    const persistedPolicy = await reopened.getPolicyPackage({
+      policy_version: policyVersion,
+    });
+    assert.ok(persistedPolicy);
+    assert.ok(persistedPolicy.gates);
+    assert.equal(persistedPolicy.gates.required_ontology_version, ontologyVersion);
+    assert.equal(persistedPolicy.gates.require_validation, true);
+    assert.equal(persistedPolicy.gates.require_signature, true);
+    assert.equal(persistedPolicy.gates.require_trusted_publisher, true);
+
+    const persistedVersion = await reopened.getSkillVersion({
+      skill_key: skillKey,
+      version,
+    });
+    assert.ok(persistedVersion);
+    assert.equal(
+      persistedVersion.skill_version.properties['lifecycle_status'],
+      'certified',
+    );
+    assert.equal(
+      persistedVersion.skill_version.properties['certification_evidence_sha256'],
+      certificationEvidenceSha,
+    );
+    assert.equal(
+      persistedVersion.skill_version.properties['certification_ontology_version'],
+      ontologyVersion,
+    );
+    assert.ok(
+      persistedVersion.governance_artifacts.some(
+        (artifact) =>
+          artifact.role === 'validation_report' &&
+          artifact.artifact_urn === validationReportUrn,
+      ),
+    );
+
+    const persistedVerification = await reopened.getPublicationVerification({
+      publication_urn: skillVersionUrn,
+    });
+    assert.ok(persistedVerification);
+    assert.equal(persistedVerification.verification_status, 'verified');
+    assert.equal(persistedVerification.all_detached_signatures_verified, true);
+    assert.equal(persistedVerification.publication_envelope_artifact_sha256_matches, true);
+    assert.equal(persistedVerification.live_envelope_matches_frozen_artifact, false);
+    assert.equal(
+      persistedVerification.envelope.canonical_json_sha256,
+      envelope.canonical_json_sha256,
+    );
+    assert.equal(
+      persistedVerification.envelope.canonical_rdf_sha256,
+      verification.envelope.canonical_rdf_sha256,
+    );
+
+    const persistedProvenance = await reopened.getPublicationProvenance({
+      publication_urn: skillVersionUrn,
+    });
+    assert.ok(persistedProvenance);
+    assert.equal(
+      persistedProvenance.evidence.canonical_rdf_sha256,
+      provenanceAtReopen.evidence.canonical_rdf_sha256,
+    );
+    assert.ok(persistedProvenance.replay.some((entry) => entry.operation === 'certify'));
+
+    const currentStatus = await reopened.listOntologyCurrentDeclarations();
+    const skillArea = currentStatus.ontology_current.find(
+      (entry) => entry.ontology_kind === 'skill_area',
+    );
+    assert.ok(skillArea);
+    assert.equal(skillArea.status, 'declared');
+    assert.equal(skillArea.current_declaration?.declaration_sha256, declaration.declaration.declaration_sha256);
+    assert.equal(skillArea.current_ontology?.ontology_version, declaredOntologyVersion);
+
+    const persistedJob = await reopened.getRevalidationJob({ job_id: jobId });
+    assert.ok(persistedJob);
+    assert.equal(persistedJob.properties['status'], 'completed');
+    assert.equal(persistedJob.properties['scope'], 'ontology_impact');
+    assert.equal(persistedJob.properties['ontology_kind'], 'skill_area');
+
+    const persistedArtifact = await reopened.getArtifact({ sha256: artifactSha });
+    assert.ok(persistedArtifact);
+    assert.equal(persistedArtifact.digest_verified, true);
+    assert.equal(persistedArtifact.content, artifactContent);
+
+    const persistedLog = await reopened.getGovernanceLogState();
+    assert.equal(persistedLog.tree_size, logState.tree_size);
+    assert.equal(persistedLog.root_hash, logState.root_hash);
+    const persistedReplay = await reopened.replayGovernanceLog();
+    assert.equal(persistedReplay.consistent, true);
+    assert.equal(persistedReplay.tree_size, logState.tree_size);
+  }
+
+  return {
+    skill_key: skillKey,
+    skill_version_urn: skillVersionUrn,
+    artifact_sha256: artifactSha,
+    ontology_version: ontologyVersion,
+    declared_ontology_version: declaredOntologyVersion,
+    ontology_canonical_rdf_sha256: ontology.value.canonical_rdf_sha256,
+    policy_version: policyVersion,
+    key_ref: keyRef,
+    publication_envelope_sha256: envelope.canonical_json_sha256,
+    canonical_rdf_sha256: verification.envelope.canonical_rdf_sha256 ?? '',
+    certification_evidence_sha256: certificationEvidenceSha,
+    declaration_sha256: declaration.declaration.declaration_sha256,
+    auto_revalidation_job_id: jobId,
+    governance_log_tree_size: logState.tree_size,
+    governance_event_count: events.events.length,
+  };
+}

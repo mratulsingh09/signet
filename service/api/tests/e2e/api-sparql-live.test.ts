@@ -13,6 +13,7 @@ import { buildApp } from '../../src/app/server.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
 import { FsCasArtifactStore } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import { SparqlGraphStore } from '../../../registry/domain/signet/db/graph/freeform/registry/sparql-graph-store.js';
+import { runGovernanceBackendPack } from '../support/governance-backend-pack.js';
 import { runTimeAwareBackendPack } from '../support/time-aware-backend-pack.js';
 import { runTufBackendPack } from '../support/tuf-backend-pack.js';
 
@@ -316,6 +317,37 @@ describe('API live SPARQL e2e', () => {
       });
       expect(summary.repository_id).toBe('pack-tuf-sparql-live');
       expect(summary.client_state_revision).toBe(4);
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+      await clearAll(updateUrl, username, password);
+    }
+  }, 60_000);
+
+  maybeIt('passes the shared governance/certification validation pack against a real SPARQL endpoint', async () => {
+    if (!queryUrl || !updateUrl || !username || !password) {
+      throw new Error(
+        'REGISTRY_SPARQL_QUERY_URL, REGISTRY_SPARQL_UPDATE_URL, REGISTRY_SPARQL_USERNAME, and REGISTRY_SPARQL_PASSWORD are required.',
+      );
+    }
+    await clearAll(updateUrl, username, password);
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'api-live-sparql-governance-pack-'));
+    try {
+      const graph = new SparqlGraphStore({
+        query_url: queryUrl,
+        update_url: updateUrl,
+        username,
+        password,
+      });
+      const cas = new FsCasArtifactStore(path.join(tmp, 'objects'));
+      const summary = await runGovernanceBackendPack({
+        label: 'sparql-live',
+        graph,
+        cas,
+      });
+      expect(summary.skill_version_urn).toBe(
+        'urn:sg:skill-version:skill:pack-sparql-live@v1',
+      );
+      expect(summary.governance_log_tree_size).toBeGreaterThan(0);
     } finally {
       await rm(tmp, { recursive: true, force: true });
       await clearAll(updateUrl, username, password);
