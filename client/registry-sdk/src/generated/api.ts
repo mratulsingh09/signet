@@ -11633,6 +11633,9 @@ export interface paths {
                                 witness_id: string;
                                 key_ref: string;
                                 trust_status?: string;
+                                revoked_at?: string;
+                                revoked_by?: string;
+                                revoked_reason?: string;
                             }[];
                         };
                     };
@@ -11681,6 +11684,9 @@ export interface paths {
                                 witness_id: string;
                                 key_ref: string;
                                 trust_status?: string;
+                                revoked_at?: string;
+                                revoked_by?: string;
+                                revoked_reason?: string;
                             }[];
                         };
                     };
@@ -11901,6 +11907,9 @@ export interface paths {
                                 witness_id: string;
                                 key_ref: string;
                                 trust_status?: string;
+                                revoked_at?: string;
+                                revoked_by?: string;
+                                revoked_reason?: string;
                             }[];
                         };
                     };
@@ -11995,6 +12004,9 @@ export interface paths {
                                     witness_id: string;
                                     key_ref: string;
                                     trust_status?: string;
+                                    revoked_at?: string;
+                                    revoked_by?: string;
+                                    revoked_reason?: string;
                                 }[];
                             };
                             checkpoint_signature_valid: boolean;
@@ -12420,6 +12432,9 @@ export interface paths {
                                 witness_id: string;
                                 key_ref: string;
                                 trust_status?: string;
+                                revoked_at?: string;
+                                revoked_by?: string;
+                                revoked_reason?: string;
                             }[];
                         };
                     };
@@ -12468,11 +12483,157 @@ export interface paths {
                                 witness_id: string;
                                 key_ref: string;
                                 trust_status?: string;
+                                revoked_at?: string;
+                                revoked_by?: string;
+                                revoked_reason?: string;
                             }[];
                         };
                     };
                 };
                 /** @description Invalid transparency witness payload */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transparency-logs/{logId}/witnesses/{witnessId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    logId: string;
+                    witnessId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        author: string;
+                        reason?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Witness revoked (idempotent) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            transparency_log: {
+                                urn: string;
+                                properties: {
+                                    [key: string]: unknown;
+                                };
+                            };
+                            checkpoint_key?: {
+                                key_urn: string;
+                                key_ref: string;
+                            };
+                            current_checkpoint?: {
+                                checkpoint_artifact_urn: string;
+                                sha256?: string;
+                                tree_size: number;
+                                root_hash: string;
+                                checkpoint_body: string;
+                                checkpoint_signature: string;
+                                checkpoint_signature_valid: boolean;
+                                append_only_verified?: boolean;
+                                witness_quorum_satisfied?: boolean;
+                            };
+                            checkpoints: {
+                                checkpoint_artifact_urn: string;
+                                sha256?: string;
+                                tree_size: number;
+                                root_hash: string;
+                                checkpoint_body: string;
+                                checkpoint_signature: string;
+                                checkpoint_signature_valid: boolean;
+                                append_only_verified?: boolean;
+                                witness_quorum_satisfied?: boolean;
+                            }[];
+                            witnesses: {
+                                witness_urn: string;
+                                witness_id: string;
+                                key_ref: string;
+                                trust_status?: string;
+                                revoked_at?: string;
+                                revoked_by?: string;
+                                revoked_reason?: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid transparency witness revoke payload */
                 400: {
                     headers: {
                         [name: string]: unknown;

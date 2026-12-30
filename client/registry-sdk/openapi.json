@@ -27265,6 +27265,15 @@
                           },
                           "trust_status": {
                             "type": "string"
+                          },
+                          "revoked_at": {
+                            "type": "string"
+                          },
+                          "revoked_by": {
+                            "type": "string"
+                          },
+                          "revoked_reason": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -27422,6 +27431,15 @@
                             "type": "string"
                           },
                           "trust_status": {
+                            "type": "string"
+                          },
+                          "revoked_at": {
+                            "type": "string"
+                          },
+                          "revoked_by": {
+                            "type": "string"
+                          },
+                          "revoked_reason": {
                             "type": "string"
                           }
                         },
@@ -27959,6 +27977,15 @@
                           },
                           "trust_status": {
                             "type": "string"
+                          },
+                          "revoked_at": {
+                            "type": "string"
+                          },
+                          "revoked_by": {
+                            "type": "string"
+                          },
+                          "revoked_reason": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -28152,6 +28179,15 @@
                                 "type": "string"
                               },
                               "trust_status": {
+                                "type": "string"
+                              },
+                              "revoked_at": {
+                                "type": "string"
+                              },
+                              "revoked_by": {
+                                "type": "string"
+                              },
+                              "revoked_reason": {
                                 "type": "string"
                               }
                             },
@@ -29288,6 +29324,15 @@
                           },
                           "trust_status": {
                             "type": "string"
+                          },
+                          "revoked_at": {
+                            "type": "string"
+                          },
+                          "revoked_by": {
+                            "type": "string"
+                          },
+                          "revoked_reason": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -29446,6 +29491,15 @@
                           },
                           "trust_status": {
                             "type": "string"
+                          },
+                          "revoked_at": {
+                            "type": "string"
+                          },
+                          "revoked_by": {
+                            "type": "string"
+                          },
+                          "revoked_reason": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -29467,6 +29521,341 @@
           },
           "400": {
             "description": "Invalid transparency witness payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transparency-logs/{logId}/witnesses/{witnessId}/revoke": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "logId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "witnessId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "author": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "author"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Witness revoked (idempotent)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "transparency_log": {
+                      "type": "object",
+                      "properties": {
+                        "urn": {
+                          "type": "string"
+                        },
+                        "properties": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "nullable": true
+                          }
+                        }
+                      },
+                      "required": [
+                        "urn",
+                        "properties"
+                      ]
+                    },
+                    "checkpoint_key": {
+                      "type": "object",
+                      "properties": {
+                        "key_urn": {
+                          "type": "string"
+                        },
+                        "key_ref": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "key_urn",
+                        "key_ref"
+                      ]
+                    },
+                    "current_checkpoint": {
+                      "type": "object",
+                      "properties": {
+                        "checkpoint_artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "tree_size": {
+                          "type": "number"
+                        },
+                        "root_hash": {
+                          "type": "string"
+                        },
+                        "checkpoint_body": {
+                          "type": "string"
+                        },
+                        "checkpoint_signature": {
+                          "type": "string"
+                        },
+                        "checkpoint_signature_valid": {
+                          "type": "boolean"
+                        },
+                        "append_only_verified": {
+                          "type": "boolean"
+                        },
+                        "witness_quorum_satisfied": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "checkpoint_artifact_urn",
+                        "tree_size",
+                        "root_hash",
+                        "checkpoint_body",
+                        "checkpoint_signature",
+                        "checkpoint_signature_valid"
+                      ]
+                    },
+                    "checkpoints": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "checkpoint_artifact_urn": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          },
+                          "tree_size": {
+                            "type": "number"
+                          },
+                          "root_hash": {
+                            "type": "string"
+                          },
+                          "checkpoint_body": {
+                            "type": "string"
+                          },
+                          "checkpoint_signature": {
+                            "type": "string"
+                          },
+                          "checkpoint_signature_valid": {
+                            "type": "boolean"
+                          },
+                          "append_only_verified": {
+                            "type": "boolean"
+                          },
+                          "witness_quorum_satisfied": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "checkpoint_artifact_urn",
+                          "tree_size",
+                          "root_hash",
+                          "checkpoint_body",
+                          "checkpoint_signature",
+                          "checkpoint_signature_valid"
+                        ]
+                      }
+                    },
+                    "witnesses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "witness_urn": {
+                            "type": "string"
+                          },
+                          "witness_id": {
+                            "type": "string"
+                          },
+                          "key_ref": {
+                            "type": "string"
+                          },
+                          "trust_status": {
+                            "type": "string"
+                          },
+                          "revoked_at": {
+                            "type": "string"
+                          },
+                          "revoked_by": {
+                            "type": "string"
+                          },
+                          "revoked_reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "witness_urn",
+                          "witness_id",
+                          "key_ref"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "transparency_log",
+                    "checkpoints",
+                    "witnesses"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid transparency witness revoke payload",
             "content": {
               "application/json": {
                 "schema": {

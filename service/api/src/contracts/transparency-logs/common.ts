@@ -51,6 +51,9 @@ export const TransparencyLogDetailsSchema = z.object({
       witness_id: z.string(),
       key_ref: z.string(),
       trust_status: z.string().optional(),
+      revoked_at: z.string().optional(),
+      revoked_by: z.string().optional(),
+      revoked_reason: z.string().optional(),
     }),
   ),
 });

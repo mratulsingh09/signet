@@ -201,8 +201,9 @@ It is intentionally thin:
 - an anonymous read-only transparency page (`/transparency`) over the
   transparency log, witness coverage, and governance comparison GET routes:
   bounded log listing with optional `log_id` selection, selected log
-  properties/checkpoint key/current checkpoint/witnesses, verification
-  verdict (flags, witness checks, historical checkpoint chain analysis,
+  properties/checkpoint key/current checkpoint/witnesses (including trust
+  status and revocation metadata), verification verdict (flags, witness
+  checks, historical checkpoint chain analysis,
   checkpoint history, disagreements,
   observation/gossip counts), and chronological timeline, plus governance-log
   comparison verdict/anchors/mismatches and cross-log witness coverage with

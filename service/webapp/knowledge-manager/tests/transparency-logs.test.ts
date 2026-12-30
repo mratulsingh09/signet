@@ -812,6 +812,9 @@ describe('GET /transparency', () => {
           witness_id: '<script>alert(16)</script>',
           key_ref: '<script>alert(17)</script>',
           trust_status: '<script>alert(18)</script>',
+          revoked_at: '<script>alert(28)</script>',
+          revoked_by: '<script>alert(29)</script>',
+          revoked_reason: '<script>alert(30)</script>',
         },
       ],
     };
@@ -874,9 +877,12 @@ describe('GET /transparency', () => {
     const html = await res.text();
 
     expect(html).not.toContain('<script>alert(');
-    for (const marker of [1, 2, 5, 10, 18, 22, 26, 27]) {
+    for (const marker of [1, 2, 5, 10, 18, 22, 26, 27, 28, 29, 30]) {
       expect(html).toContain(`&lt;script&gt;alert(${marker})&lt;/script&gt;`);
     }
+    expect(html).toContain('revoked &lt;script&gt;alert(28)&lt;/script&gt;');
+    expect(html).toContain('by &lt;script&gt;alert(29)&lt;/script&gt;');
+    expect(html).toContain('&lt;script&gt;alert(30)&lt;/script&gt;');
     expect(html).toContain('data-copy="&quot;&gt;&lt;script&gt;alert(6)&lt;/script&gt;"');
     expect(html).toContain('<span class="state-badge revoked">cryptographic_failure</span>');
     expect(html).toContain('<code>2</code>');
