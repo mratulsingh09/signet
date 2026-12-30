@@ -72,6 +72,7 @@ import {
   type TimeAwareGcJobReclamations,
   type TimeAwareGcJobReclamationPreview,
   type TimeAwareGcPlanPreview,
+  type TimeAwarePointerTimeline,
   type TimeAwareRefDetails,
   type TimeAwareRefHistory,
   type TimeAwareRetentionRootAnalysis,
@@ -870,6 +871,13 @@ codeVerifier,
       baseCommitId: (c.req.query('base_commit_id') ?? '').trim(),
       maxDepth: (c.req.query('max_depth') ?? '').trim(),
       maxNodes: (c.req.query('max_nodes') ?? '').trim(),
+      pointerKind: (c.req.query('pointer_kind') ?? '').trim(),
+      pointerName: (c.req.query('pointer_name') ?? '').trim(),
+      author: (c.req.query('author') ?? '').trim(),
+      since: (c.req.query('since') ?? '').trim(),
+      until: (c.req.query('until') ?? '').trim(),
+      limit: (c.req.query('limit') ?? '').trim(),
+      offset: (c.req.query('offset') ?? '').trim(),
       refName: (c.req.query('ref_name') ?? '').trim(),
       tagName: (c.req.query('tag_name') ?? '').trim(),
       workspaceId: (c.req.query('workspace_id') ?? '').trim(),
@@ -884,6 +892,7 @@ codeVerifier,
         selectedCommit?: TimeAwareCommitDetails;
         selectedCommitDiff?: TimeAwareCommitDiff;
         selectedCommitAncestry?: TimeAwareCommitAncestry;
+        pointerTimeline?: TimeAwarePointerTimeline;
         selectedRef?: TimeAwareRefDetails;
         selectedRefHistory?: TimeAwareRefHistory;
         selectedTag?: TimeAwareTagDetails;
@@ -906,6 +915,9 @@ codeVerifier,
             : {}),
           ...(extra.selectedCommitAncestry !== undefined
             ? { selectedCommitAncestry: extra.selectedCommitAncestry }
+            : {}),
+          ...(extra.pointerTimeline !== undefined
+            ? { pointerTimeline: extra.pointerTimeline }
             : {}),
           ...(extra.selectedRef !== undefined ? { selectedRef: extra.selectedRef } : {}),
           ...(extra.selectedRefHistory !== undefined
@@ -952,12 +964,54 @@ codeVerifier,
     for (const [label, value, max] of [
       ['max_depth', values.maxDepth, 25],
       ['max_nodes', values.maxNodes, 500],
+      ['limit', values.limit, 200],
     ] as const) {
       if (!value) continue;
       const parsed = /^[0-9]+$/.test(value) ? Number(value) : NaN;
       if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > max) {
         validationErrors.push(`${label} must be an integer between 1 and ${max}.`);
       }
+    }
+    if (
+      values.offset &&
+      (!/^[0-9]+$/.test(values.offset) ||
+        !Number.isSafeInteger(Number(values.offset)) ||
+        Number(values.offset) < 0)
+    ) {
+      validationErrors.push('offset must be a non-negative integer.');
+    }
+    if (
+      values.pointerKind &&
+      values.pointerKind !== 'ref' &&
+      values.pointerKind !== 'workspace'
+    ) {
+      validationErrors.push('pointer_kind must be ref or workspace.');
+    }
+    if (values.pointerName.length > 500) {
+      validationErrors.push('pointer_name must be at most 500 characters.');
+    }
+    if (values.author.length > 200) {
+      validationErrors.push('author must be at most 200 characters.');
+    }
+    for (const [label, value] of [
+      ['since', values.since],
+      ['until', values.until],
+    ] as const) {
+      if (!value) continue;
+      if (value.length > 100) {
+        validationErrors.push(`${label} must be at most 100 characters.`);
+      } else if (Number.isNaN(Date.parse(value))) {
+        validationErrors.push(`${label} must be an ISO-like datetime.`);
+      }
+    }
+    if (
+      values.since &&
+      values.until &&
+      !Number.isNaN(Date.parse(values.since)) &&
+      !Number.isNaN(Date.parse(values.until)) &&
+      Date.parse(values.since) > Date.parse(values.until)
+    ) {
+      validationErrors.push('since must not be after until.');
     }
     if (validationErrors.length > 0) {
       return render({ error: validationErrors.join(' ') }, 400);
@@ -992,6 +1046,20 @@ codeVerifier,
     };
 
     const commitList = await attempt(() => deps.registryApi.listCommits(temporal));
+    const pointerTimeline = await attempt(() =>
+      deps.registryApi.getPointerTimeline({
+        ...(values.pointerKind === 'ref' || values.pointerKind === 'workspace'
+          ? { pointerKind: values.pointerKind }
+          : {}),
+        ...(values.pointerName ? { pointerName: values.pointerName } : {}),
+        ...(values.author ? { author: values.author } : {}),
+        ...(values.since ? { since: values.since } : {}),
+        ...(values.until ? { until: values.until } : {}),
+        ...(values.limit ? { limit: Number(values.limit) } : {}),
+        ...(values.offset ? { offset: Number(values.offset) } : {}),
+        ...temporal,
+      }),
+    );
     const refList = await attempt(() => deps.registryApi.listRefs(refFilter));
     const tagList = await attempt(() => deps.registryApi.listTags(refFilter));
     const workspaceList = await attempt(() => deps.registryApi.listWorkspaces(workspaceFilter));
@@ -1045,6 +1113,7 @@ codeVerifier,
         ...(selectedCommitAncestry !== undefined
           ? { selectedCommitAncestry }
           : {}),
+        ...(pointerTimeline !== undefined ? { pointerTimeline } : {}),
         ...(selectedRef !== undefined ? { selectedRef } : {}),
         ...(selectedRefHistory !== undefined ? { selectedRefHistory } : {}),
         ...(selectedTag !== undefined ? { selectedTag } : {}),

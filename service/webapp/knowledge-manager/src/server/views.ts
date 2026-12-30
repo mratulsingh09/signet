@@ -60,6 +60,7 @@ import type {
   TimeAwareCommitDetails,
   TimeAwareCommitDiff,
   TimeAwareManifestDelta,
+  TimeAwarePointerTimeline,
   TimeAwareGcJobDetails,
   TimeAwareGcJobExecutions,
   TimeAwareGcJobReclamationApprovals,
@@ -4534,6 +4535,13 @@ type TimeAwareFormValues = {
   baseCommitId?: string;
   maxDepth?: string;
   maxNodes?: string;
+  pointerKind?: string;
+  pointerName?: string;
+  author?: string;
+  since?: string;
+  until?: string;
+  limit?: string;
+  offset?: string;
   refName?: string;
   tagName?: string;
   workspaceId?: string;
@@ -4601,6 +4609,55 @@ const TIME_AWARE_FIELDS: Array<{
     label: 'Commit ancestry max nodes (1..500, optional)',
     placeholder: '200',
     maxLength: 3,
+  },
+  {
+    key: 'pointerKind',
+    name: 'pointer_kind',
+    label: 'Timeline pointer kind (ref | workspace, optional)',
+    placeholder: 'ref',
+    maxLength: 20,
+  },
+  {
+    key: 'pointerName',
+    name: 'pointer_name',
+    label: 'Timeline pointer name filter (optional)',
+    placeholder: 'main',
+    maxLength: 500,
+  },
+  {
+    key: 'author',
+    name: 'author',
+    label: 'Timeline author filter (optional)',
+    placeholder: 'pablo',
+    maxLength: 200,
+  },
+  {
+    key: 'since',
+    name: 'since',
+    label: 'Timeline recorded since (ISO-like datetime, optional)',
+    placeholder: '2026-03-01T00:00:00Z',
+    maxLength: 100,
+  },
+  {
+    key: 'until',
+    name: 'until',
+    label: 'Timeline recorded until (ISO-like datetime, optional)',
+    placeholder: '2026-03-10T00:00:00Z',
+    maxLength: 100,
+  },
+  {
+    key: 'limit',
+    name: 'limit',
+    label: 'Timeline limit (1..200, optional)',
+    placeholder: '50',
+    maxLength: 3,
+  },
+  {
+    key: 'offset',
+    name: 'offset',
+    label: 'Timeline offset (>=0, optional)',
+    placeholder: '0',
+    maxLength: 9,
   },
   {
     key: 'refName',
@@ -4935,6 +4992,69 @@ function renderTimeAwareCommitAncestryPanel(input: {
   </section>`;
 }
 
+function renderTimeAwarePointerTimelinePanel(input: {
+  timeline: TimeAwarePointerTimeline;
+  values: TimeAwareFormValues;
+}): string {
+  const entries = input.timeline.entries;
+  const table =
+    entries.length === 0
+      ? '<p class="muted">No pointer history entries match the requested filters.</p>'
+      : renderTable(
+          [
+            'Recorded at',
+            'Kind',
+            'Pointer',
+            'Version',
+            'Operation',
+            'Author',
+            'Target commit',
+            'Previous target',
+            'Status transition',
+            'History entry',
+          ],
+          entries.map((entry) => {
+            const pointerHref =
+              entry.pointer_kind === 'ref'
+                ? buildTimeAwareHref(input.values, { refName: entry.pointer_name })
+                : buildTimeAwareHref(input.values, { workspaceId: entry.pointer_name });
+            return [
+              escapeHtml(entry.recorded_at),
+              escapeHtml(entry.pointer_kind),
+              `<a href="${escapeHtml(pointerHref)}">${escapeHtml(entry.pointer_name)}</a> <code>${escapeHtml(
+                entry.pointer_urn,
+              )}</code>`,
+              escapeHtml(String(entry.pointer_version)),
+              escapeHtml(entry.operation),
+              escapeHtml(entry.author),
+              entry.target_commit_urn
+                ? `<code>${escapeHtml(entry.target_commit_urn)}</code>`
+                : '<span class="muted">—</span>',
+              entry.previous_target_urn
+                ? `<code>${escapeHtml(entry.previous_target_urn)}</code>`
+                : '<span class="muted">—</span>',
+              entry.status
+                ? `${escapeHtml(entry.previous_status ?? '—')} → ${escapeHtml(entry.status)}`
+                : '<span class="muted">—</span>',
+              `<code>${escapeHtml(entry.history_entry.urn)}</code>`,
+            ];
+          }),
+          '',
+          'time-aware-pointer-timeline-table',
+        );
+  return `<section class="panel" id="time-aware-pointer-timeline-panel">
+    <h2>Pointer activity timeline</h2>
+    <p class="muted">Newest-first immutable ref move and workspace lifecycle history records. Showing ${escapeHtml(
+      String(entries.length),
+    )} of ${escapeHtml(String(input.timeline.total))} matching entries (limit ${escapeHtml(
+      String(input.timeline.limit),
+    )}, offset ${escapeHtml(String(input.timeline.offset))}${
+      input.timeline.has_more ? ', more entries available' : ', no more entries'
+    }). Optional temporal filters apply to pointer and target commit visibility; recorded_at bounds are inclusive.</p>
+    ${table}
+  </section>`;
+}
+
 function renderTimeAwareManifestDiffPanel(input: {
   diff: TimeAwareArtifactManifestDiff;
   requestedManifestId: string;
@@ -5006,6 +5126,7 @@ export function renderTimeAware(input: {
   selectedCommit?: TimeAwareCommitDetails;
   selectedCommitDiff?: TimeAwareCommitDiff;
   selectedCommitAncestry?: TimeAwareCommitAncestry;
+  pointerTimeline?: TimeAwarePointerTimeline;
   selectedRef?: TimeAwareRefDetails;
   selectedRefHistory?: TimeAwareRefHistory;
   selectedTag?: TimeAwareTagDetails;
@@ -5097,6 +5218,12 @@ export function renderTimeAware(input: {
     ? renderTimeAwareCommitAncestryPanel({
         ancestry: input.selectedCommitAncestry,
         requestedCommitId: values.commitId ?? '',
+      })
+    : '';
+  const pointerTimelineSection = input.pointerTimeline
+    ? renderTimeAwarePointerTimelinePanel({
+        timeline: input.pointerTimeline,
+        values,
       })
     : '';
   const selectedRefSection = input.selectedRef
@@ -5212,6 +5339,7 @@ export function renderTimeAware(input: {
       ${selectedCommitSection}
       ${selectedCommitDiffSection}
       ${selectedCommitAncestrySection}
+      ${pointerTimelineSection}
       ${refSection}
       ${selectedRefSection}
       ${selectedRefHistorySection}

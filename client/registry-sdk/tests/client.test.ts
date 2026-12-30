@@ -1415,6 +1415,17 @@ describe('RegistryClient', () => {
       valid_at: '2026-03-03T00:00:00Z',
       transaction_as_of: '2026-03-10T00:00:00Z',
     });
+    await client.getPointerTimeline({
+      pointer_kind: 'ref',
+      pointer_name: 'main',
+      author: 'alice',
+      since: '2026-03-01T00:00:00Z',
+      until: '2026-03-10T00:00:00Z',
+      limit: 10,
+      offset: 2,
+      valid_at: '2026-03-03T00:00:00Z',
+      transaction_as_of: '2026-03-10T00:00:00Z',
+    });
 
     expect(seen.map((item) => item.pathname)).toEqual([
       '/v1/time-aware/commits',
@@ -1440,6 +1451,7 @@ describe('RegistryClient', () => {
       '/v1/time-aware/gc-jobs/job%2F1/reclamations',
       '/v1/time-aware/gc-jobs/job%2F1/reclamation-approvals',
       '/v1/time-aware/commits/c%2F1/ancestry',
+      '/v1/time-aware/timeline',
     ]);
     expect(seen.every((item) => item.method === 'GET')).toBe(true);
     expect(seen[0]?.params.toString()).toBe('');
@@ -1462,6 +1474,17 @@ describe('RegistryClient', () => {
     expect(ancestry?.params.get('max_nodes')).toBe('50');
     expect(ancestry?.params.get('valid_at')).toBe('2026-03-03T00:00:00Z');
     expect(ancestry?.params.get('transaction_as_of')).toBe('2026-03-10T00:00:00Z');
+    const timeline = seen[23];
+    expect(timeline?.method).toBe('GET');
+    expect(timeline?.params.get('pointer_kind')).toBe('ref');
+    expect(timeline?.params.get('pointer_name')).toBe('main');
+    expect(timeline?.params.get('author')).toBe('alice');
+    expect(timeline?.params.get('since')).toBe('2026-03-01T00:00:00Z');
+    expect(timeline?.params.get('until')).toBe('2026-03-10T00:00:00Z');
+    expect(timeline?.params.get('limit')).toBe('10');
+    expect(timeline?.params.get('offset')).toBe('2');
+    expect(timeline?.params.get('valid_at')).toBe('2026-03-03T00:00:00Z');
+    expect(timeline?.params.get('transaction_as_of')).toBe('2026-03-10T00:00:00Z');
   });
 
   it('exposes manifest-first diff reads and opt-in time-aware write commands', async () => {

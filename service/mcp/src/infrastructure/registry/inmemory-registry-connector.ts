@@ -310,6 +310,10 @@ import type {
   RegistryGetCommitAncestryOutput,
 } from '../../contracts/tools/registry-get-commit-ancestry.js';
 import type {
+  RegistryGetPointerTimelineInput,
+  RegistryGetPointerTimelineOutput,
+} from '../../contracts/tools/registry-get-pointer-timeline.js';
+import type {
   RegistryListRefsInput,
   RegistryListRefsOutput,
 } from '../../contracts/tools/registry-list-refs.js';
@@ -782,6 +786,33 @@ export class InMemoryRegistryConnector implements RegistryConnector {
         if (err.code === 'COMMIT_NOT_FOUND') {
           throw commitNotFoundError();
         }
+      }
+      throw err;
+    }
+  }
+
+  async getPointerTimeline(
+    input: RegistryGetPointerTimelineInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetPointerTimelineOutput> {
+    try {
+      return await this.timeAware.getPointerTimeline({
+        ...(input.pointer_kind !== undefined ? { pointer_kind: input.pointer_kind } : {}),
+        ...(input.pointer_name !== undefined ? { pointer_name: input.pointer_name } : {}),
+        ...(input.author !== undefined ? { author: input.author } : {}),
+        ...(input.since !== undefined ? { since: input.since } : {}),
+        ...(input.until !== undefined ? { until: input.until } : {}),
+        ...(input.limit !== undefined ? { limit: input.limit } : {}),
+        ...(input.offset !== undefined ? { offset: input.offset } : {}),
+        ...temporalQuery(input),
+      });
+    } catch (err) {
+      if (err instanceof TimeAwareRegistryError && err.code === 'TIME_AWARE_QUERY_INVALID') {
+        throw new DomainError({
+          code: ErrorCode.ValidationError,
+          httpStatus: 400,
+          safeMessage: err.message,
+        });
       }
       throw err;
     }

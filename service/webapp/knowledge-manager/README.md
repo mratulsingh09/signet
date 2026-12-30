@@ -63,13 +63,17 @@ It is intentionally thin:
   review/promotion, ontology mutation, or write controls are exposed
 - an anonymous read-only time-aware navigation page (`/time-aware`) over
   `GET /v1/time-aware/commits`, `/commits/{commitId}`,
-  `/commits/{commitId}/diff`, `/commits/{commitId}/ancestry`, `/refs`,
+  `/commits/{commitId}/diff`, `/commits/{commitId}/ancestry`,
+  `/v1/time-aware/timeline`, `/refs`,
   `/refs/{refName}`, `/refs/{refName}/history` (ref pointer history panel),
   `/tags`, `/tags/{tagName}`, `/workspaces`, `/workspaces/{workspaceId}`, and
   `/workspaces/{workspaceId}/history` (workspace lifecycle history panel):
   optional `valid_at`/`transaction_as_of`
   temporal filters (ISO-like datetime, up to 100 characters), optional
   `max_depth` (1..25) / `max_nodes` (1..500) ancestry bounds, optional
+  timeline filters (`pointer_kind` `ref`/`workspace`, `pointer_name` up to 500,
+  `author` up to 200, ISO-like `since`/`until` up to 100, `limit` 1..200,
+  `offset` >=0), optional
   `commit_urn`/`base_commit_urn` list filters, and optional exact detail
   selections (`commit_id`, `base_commit_id`, `ref_name`, `tag_name`,
   `workspace_id`; each up to 500 characters), all trimmed and validated
@@ -77,6 +81,7 @@ It is intentionally thin:
   Renders commits/refs/tags/workspaces lists with properties and inspect links,
   plus selected commit details (parent/child commits, manifests, blobs,
   pointing refs/tags, based-on workspaces), a bounded commit ancestry panel,
+  a bounded pointer activity timeline panel,
   commit diff panel, ref/tag details (target commit and parents), workspace
   details (base commit and parents), and the selected ref's pointer history
   plus the selected workspace's lifecycle history; section failures fail soft while

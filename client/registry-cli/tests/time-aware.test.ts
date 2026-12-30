@@ -157,6 +157,42 @@ describe('time-aware CLI parsing', () => {
         'valid-at': '2026-03-03T00:00:00Z',
       },
     });
+    expect(
+      parseArgs([
+        'time-aware',
+        'timeline',
+        'get',
+        '--pointer-kind',
+        'ref',
+        '--pointer-name',
+        'main',
+        '--author',
+        'alice',
+        '--since',
+        '2026-03-01T00:00:00Z',
+        '--until',
+        '2026-03-10T00:00:00Z',
+        '--limit',
+        '10',
+        '--offset',
+        '2',
+        '--valid-at',
+        '2026-03-03T00:00:00Z',
+      ]),
+    ).toEqual({
+      group: 'time-aware',
+      action: 'timeline-get',
+      args: {
+        'pointer-kind': 'ref',
+        'pointer-name': 'main',
+        author: 'alice',
+        since: '2026-03-01T00:00:00Z',
+        until: '2026-03-10T00:00:00Z',
+        limit: '10',
+        offset: '2',
+        'valid-at': '2026-03-03T00:00:00Z',
+      },
+    });
     expect(parseArgs(['time-aware', 'refs', 'list', '--commit-urn', 'urn:sg:commit:c1'])).toEqual({
       group: 'time-aware',
       action: 'refs-list',
@@ -409,6 +445,17 @@ describe('HttpRegistryOperatorApiClient time-aware reads', () => {
       validAt: '2026-03-03T00:00:00Z',
       transactionAsOf: '2026-03-10T00:00:00Z',
     });
+    await client.getPointerTimeline({
+      pointerKind: 'ref',
+      pointerName: 'main',
+      author: 'alice',
+      since: '2026-03-01T00:00:00Z',
+      until: '2026-03-10T00:00:00Z',
+      limit: 10,
+      offset: 2,
+      validAt: '2026-03-03T00:00:00Z',
+      transactionAsOf: '2026-03-10T00:00:00Z',
+    });
 
     expect(calls.map((call) => call.url)).toEqual([
       'https://api.example.test/v1/time-aware/commits',
@@ -436,6 +483,7 @@ describe('HttpRegistryOperatorApiClient time-aware reads', () => {
       'https://api.example.test/v1/time-aware/gc-jobs/job%2F1/reclamations',
       'https://api.example.test/v1/time-aware/gc-jobs/job%2F1/reclamation-approvals',
       'https://api.example.test/v1/time-aware/commits/c%2F1/ancestry?max_depth=3&max_nodes=50&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z',
+      'https://api.example.test/v1/time-aware/timeline?pointer_kind=ref&pointer_name=main&author=alice&since=2026-03-01T00%3A00%3A00Z&until=2026-03-10T00%3A00%3A00Z&limit=10&offset=2&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z',
     ]);
     for (const call of calls) {
       expect(call.method).toBe('GET');
@@ -526,6 +574,21 @@ describe('runTimeAwareCommand', () => {
       },
       url: 'https://api.example.test/v1/time-aware/commits/c1/ancestry?max_depth=3&max_nodes=50&transaction_as_of=2026-03-10T00%3A00%3A00Z',
       payload: { commit: { urn: 'urn:sg:commit:c1', properties: {} }, ancestors: [] },
+    },
+    {
+      action: 'timeline-get',
+      args: {
+        'pointer-kind': 'ref',
+        'pointer-name': 'main',
+        author: 'alice',
+        since: '2026-03-01T00:00:00Z',
+        until: '2026-03-10T00:00:00Z',
+        limit: '10',
+        offset: '2',
+        'transaction-as-of': '2026-03-10T00:00:00Z',
+      },
+      url: 'https://api.example.test/v1/time-aware/timeline?pointer_kind=ref&pointer_name=main&author=alice&since=2026-03-01T00%3A00%3A00Z&until=2026-03-10T00%3A00%3A00Z&limit=10&offset=2&transaction_as_of=2026-03-10T00%3A00%3A00Z',
+      payload: { entries: [], total: 0, limit: 10, offset: 2, has_more: false },
     },
     {
       action: 'refs-list',
@@ -787,6 +850,60 @@ describe('runTimeAwareCommand', () => {
       name: 'non-integer ancestry max depth',
       args: { 'commit-id': 'c1', 'max-depth': '1.5' },
       message: /--max-depth must be an integer between 1 and 25/,
+    },
+    {
+      action: 'timeline-get',
+      name: 'invalid timeline pointer kind',
+      args: { 'pointer-kind': 'tag' },
+      message: /--pointer-kind must be ref or workspace/,
+    },
+    {
+      action: 'timeline-get',
+      name: 'empty timeline pointer name',
+      args: { 'pointer-name': '' },
+      message: /--pointer-name requires a non-empty value/,
+    },
+    {
+      action: 'timeline-get',
+      name: 'overlong timeline author',
+      args: { author: 'x'.repeat(201) },
+      message: /--author must be 1-200 characters/,
+    },
+    {
+      action: 'timeline-get',
+      name: 'invalid timeline since',
+      args: { since: 'nope' },
+      message: /--since must be an ISO-like datetime/,
+    },
+    {
+      action: 'timeline-get',
+      name: 'invalid timeline until',
+      args: { until: 'nope' },
+      message: /--until must be an ISO-like datetime/,
+    },
+    {
+      action: 'timeline-get',
+      name: 'timeline since after until',
+      args: { since: '2026-03-05T00:00:00Z', until: '2026-03-01T00:00:00Z' },
+      message: /--since must not be after --until/,
+    },
+    {
+      action: 'timeline-get',
+      name: 'invalid timeline limit',
+      args: { limit: '201' },
+      message: /--limit must be an integer between 1 and 200/,
+    },
+    {
+      action: 'timeline-get',
+      name: 'invalid timeline offset format',
+      args: { offset: '1.5' },
+      message: /--offset must be a non-negative integer/,
+    },
+    {
+      action: 'timeline-get',
+      name: 'negative timeline offset',
+      args: { offset: '-1' },
+      message: /--offset must be a non-negative integer/,
     },
     {
       action: 'commits-get',
@@ -1120,7 +1237,7 @@ describe('runTimeAwareCommand', () => {
   });
 
   it('exports usage strings for every action', () => {
-    expect(Object.keys(TIME_AWARE_USAGE)).toHaveLength(39);
+    expect(Object.keys(TIME_AWARE_USAGE)).toHaveLength(40);
     expect(TIME_AWARE_USAGE['commits-create']).toBe(
       'registry-operator time-aware commits create --file <json> --api-token <token>',
     );
@@ -1138,6 +1255,9 @@ describe('runTimeAwareCommand', () => {
     );
     expect(TIME_AWARE_USAGE['commits-ancestry']).toBe(
       'registry-operator time-aware commits ancestry --commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>] [--valid-at <iso>] [--transaction-as-of <iso>]',
+    );
+    expect(TIME_AWARE_USAGE['timeline-get']).toBe(
+      'registry-operator time-aware timeline get [--pointer-kind ref|workspace] [--pointer-name <name>] [--author <name>] [--since <iso>] [--until <iso>] [--valid-at <iso>] [--transaction-as-of <iso>] [--limit 1..200] [--offset >=0]',
     );
     expect(TIME_AWARE_USAGE['manifests-diff']).toBe(
       'registry-operator time-aware manifests diff --manifest-id <id> [--base-manifest-id <id>]',

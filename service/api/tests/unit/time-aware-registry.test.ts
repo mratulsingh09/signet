@@ -6193,6 +6193,298 @@ describe('time-aware registry core', () => {
     }
   });
 
+  it('serves a bounded pointer activity timeline with deterministic ordering and filters', async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'time-aware-pointer-timeline-'));
+    try {
+      const graph = new InMemoryGraphStore();
+      const cas = new FsCasArtifactStore(path.join(tmp, 'objects'));
+      const core = buildTimeAwareCore({ graph, cas }).service;
+
+      const c0 = await core.createCommit({
+        commit_id: 'timeline-c0',
+        author: 'alice',
+        message: 'root',
+        transaction_time: '2026-03-01T00:00:00Z',
+      });
+      const c1 = await core.createCommit({
+        commit_id: 'timeline-c1',
+        author: 'alice',
+        message: 'next',
+        parent_commit_urns: [c0.value.urn],
+        transaction_time: '2026-03-02T00:00:00Z',
+      });
+      const hidden = await core.createCommit({
+        commit_id: 'timeline-c2',
+        author: 'alice',
+        message: 'hidden by transaction_as_of',
+        transaction_time: '2026-03-10T00:00:00Z',
+      });
+
+      const refMainUrn = refUrn('main');
+      const workspaceUrnValue = workspaceUrn('ws-1');
+      await graph.upsertNode({
+        urn: refMainUrn,
+        entity_type: 'REF',
+        properties: {
+          ref_name: 'main',
+          author: 'alice',
+          updated_at: '2026-03-09T00:00:00.000Z',
+          pointer_version: 3,
+          transaction_time: '2026-03-01T00:00:00Z',
+          valid_from: '2026-03-01T00:00:00Z',
+        },
+      });
+      await graph.upsertNode({
+        urn: workspaceUrnValue,
+        entity_type: 'WORKSPACE',
+        properties: {
+          workspace_id: 'ws-1',
+          owner: 'bob',
+          status: 'promoted',
+          pointer_version: 2,
+          updated_at: '2026-03-05T00:00:00.000Z',
+          transaction_time: '2026-03-01T00:00:00Z',
+          valid_from: '2026-03-01T00:00:00Z',
+        },
+      });
+
+      const history = async (input: {
+        urn: string;
+        properties: Record<string, unknown>;
+      }) => {
+        await graph.upsertNode({
+          urn: input.urn,
+          entity_type: 'POINTER_HISTORY',
+          properties: input.properties,
+        });
+      };
+      await history({
+        urn: pointerHistoryUrn('ref', 'main', 1),
+        properties: {
+          pointer_kind: 'REF',
+          pointer_urn: refMainUrn,
+          pointer_name: 'main',
+          pointer_version: 1,
+          operation: 'create',
+          previous_target_urn: null,
+          target_commit_urn: c0.value.urn,
+          author: 'alice',
+          recorded_at: '2026-03-01T00:00:00.000Z',
+          transaction_time: '2026-03-01T00:00:00Z',
+        },
+      });
+      await history({
+        urn: pointerHistoryUrn('ref', 'main', 2),
+        properties: {
+          pointer_kind: 'REF',
+          pointer_urn: refMainUrn,
+          pointer_name: 'main',
+          pointer_version: 2,
+          operation: 'move',
+          previous_target_urn: c0.value.urn,
+          target_commit_urn: c1.value.urn,
+          author: 'alice',
+          recorded_at: '2026-03-05T00:00:00.000Z',
+          transaction_time: '2026-03-05T00:00:00Z',
+        },
+      });
+      await history({
+        urn: pointerHistoryUrn('ref', 'main', 3),
+        properties: {
+          pointer_kind: 'REF',
+          pointer_urn: refMainUrn,
+          pointer_name: 'main',
+          pointer_version: 3,
+          operation: 'move',
+          previous_target_urn: c1.value.urn,
+          target_commit_urn: hidden.value.urn,
+          author: 'alice',
+          recorded_at: '2026-03-09T00:00:00.000Z',
+          transaction_time: '2026-03-04T00:00:00Z',
+        },
+      });
+      await history({
+        urn: pointerHistoryUrn('workspace', 'ws-1', 1),
+        properties: {
+          pointer_kind: 'WORKSPACE',
+          pointer_urn: workspaceUrnValue,
+          pointer_name: 'ws-1',
+          pointer_version: 1,
+          operation: 'create',
+          previous_target_urn: null,
+          target_commit_urn: c0.value.urn,
+          previous_status: null,
+          status: 'active',
+          author: 'bob',
+          recorded_at: '2026-03-03T00:00:00.000Z',
+          transaction_time: '2026-03-03T00:00:00Z',
+        },
+      });
+      await history({
+        urn: pointerHistoryUrn('workspace', 'ws-1', 2),
+        properties: {
+          pointer_kind: 'WORKSPACE',
+          pointer_urn: workspaceUrnValue,
+          pointer_name: 'ws-1',
+          pointer_version: 2,
+          operation: 'transition',
+          previous_target_urn: c0.value.urn,
+          target_commit_urn: c1.value.urn,
+          previous_status: 'active',
+          status: 'promoted',
+          author: 'bob',
+          recorded_at: '2026-03-05T00:00:00.000Z',
+          transaction_time: '2026-03-05T00:00:00Z',
+          valid_from: '2026-03-04T00:00:00Z',
+        },
+      });
+      await history({
+        urn: 'urn:sg:pointer-history:ref:malformed:v1',
+        properties: {
+          pointer_kind: 'REF',
+          pointer_urn: refMainUrn,
+          pointer_name: 'main',
+          pointer_version: 1,
+          operation: 'create',
+          target_commit_urn: c0.value.urn,
+          author: 'alice',
+        },
+      });
+      await history({
+        urn: 'urn:sg:pointer-history:tag:ignored:v1',
+        properties: {
+          pointer_kind: 'TAG',
+          pointer_urn: 'urn:sg:tag:ignored',
+          pointer_name: 'ignored',
+          pointer_version: 1,
+          operation: 'create',
+          target_commit_urn: c0.value.urn,
+          author: 'alice',
+          recorded_at: '2026-03-06T00:00:00.000Z',
+        },
+      });
+
+      const full = await core.getPointerTimeline();
+      expect(full.total).toBe(5);
+      expect(full.limit).toBe(50);
+      expect(full.offset).toBe(0);
+      expect(full.has_more).toBe(false);
+      expect(
+        full.entries.map((entry) => [entry.history_entry.urn, entry.pointer_kind]),
+      ).toEqual([
+        [pointerHistoryUrn('ref', 'main', 3), 'ref'],
+        [pointerHistoryUrn('ref', 'main', 2), 'ref'],
+        [pointerHistoryUrn('workspace', 'ws-1', 2), 'workspace'],
+        [pointerHistoryUrn('workspace', 'ws-1', 1), 'workspace'],
+        [pointerHistoryUrn('ref', 'main', 1), 'ref'],
+      ]);
+      expect(full.entries[2]).toMatchObject({
+        pointer_kind: 'workspace',
+        pointer_name: 'ws-1',
+        pointer_urn: workspaceUrnValue,
+        pointer_version: 2,
+        operation: 'transition',
+        author: 'bob',
+        recorded_at: '2026-03-05T00:00:00.000Z',
+        target_commit_urn: c1.value.urn,
+        previous_target_urn: c0.value.urn,
+        status: 'promoted',
+        previous_status: 'active',
+      });
+      expect(full.entries[4]).toMatchObject({
+        pointer_kind: 'ref',
+        pointer_name: 'main',
+        pointer_version: 1,
+        operation: 'create',
+        target_commit_urn: c0.value.urn,
+        previous_target_urn: null,
+        status: null,
+        previous_status: null,
+      });
+
+      const workspaceOnly = await core.getPointerTimeline({ pointer_kind: 'workspace' });
+      expect(workspaceOnly.total).toBe(2);
+      expect(
+        workspaceOnly.entries.map((entry) => entry.pointer_kind),
+      ).toEqual(['workspace', 'workspace']);
+
+      const byName = await core.getPointerTimeline({ pointer_name: 'main' });
+      expect(byName.total).toBe(3);
+      expect(new Set(byName.entries.map((entry) => entry.pointer_name))).toEqual(
+        new Set(['main']),
+      );
+
+      const byAuthor = await core.getPointerTimeline({ author: 'bob' });
+      expect(byAuthor.total).toBe(2);
+      expect(byAuthor.entries.map((entry) => entry.pointer_name)).toEqual(['ws-1', 'ws-1']);
+
+      const boundedRange = await core.getPointerTimeline({
+        since: '2026-03-03T00:00:00.000Z',
+        until: '2026-03-05T00:00:00.000Z',
+      });
+      expect(
+        boundedRange.entries.map((entry) => entry.history_entry.urn),
+      ).toEqual([
+        pointerHistoryUrn('ref', 'main', 2),
+        pointerHistoryUrn('workspace', 'ws-1', 2),
+        pointerHistoryUrn('workspace', 'ws-1', 1),
+      ]);
+
+      const paged = await core.getPointerTimeline({ limit: 2, offset: 1 });
+      expect(paged.total).toBe(5);
+      expect(paged.has_more).toBe(true);
+      expect(paged.entries.map((entry) => entry.history_entry.urn)).toEqual([
+        pointerHistoryUrn('ref', 'main', 2),
+        pointerHistoryUrn('workspace', 'ws-1', 2),
+      ]);
+      const tail = await core.getPointerTimeline({ limit: 2, offset: 4 });
+      expect(tail.total).toBe(5);
+      expect(tail.has_more).toBe(false);
+      expect(tail.entries.map((entry) => entry.history_entry.urn)).toEqual([
+        pointerHistoryUrn('ref', 'main', 1),
+      ]);
+      const beyond = await core.getPointerTimeline({ limit: 2, offset: 9 });
+      expect(beyond.entries).toEqual([]);
+      expect(beyond.has_more).toBe(false);
+
+      const transactionFiltered = await core.getPointerTimeline({
+        transaction_as_of: '2026-03-05T00:00:00Z',
+      });
+      expect(
+        transactionFiltered.entries.map((entry) => entry.history_entry.urn),
+      ).toEqual([
+        pointerHistoryUrn('ref', 'main', 2),
+        pointerHistoryUrn('workspace', 'ws-1', 2),
+        pointerHistoryUrn('workspace', 'ws-1', 1),
+        pointerHistoryUrn('ref', 'main', 1),
+      ]);
+      const validAt = await core.getPointerTimeline({
+        valid_at: '2026-03-03T00:00:00Z',
+      });
+      expect(validAt.entries.map((entry) => entry.history_entry.urn)).not.toContain(
+        pointerHistoryUrn('workspace', 'ws-1', 2),
+      );
+
+      for (const invalid of [
+        { limit: 0 },
+        { limit: 201 },
+        { offset: -1 },
+        { pointer_kind: 'tag' as never },
+        { since: 'nope' },
+        { since: '2026-03-05T00:00:00Z', until: '2026-03-01T00:00:00Z' },
+        { pointer_name: '' },
+        { pointer_name: 'x'.repeat(501) },
+        { author: 'x'.repeat(201) },
+      ]) {
+        await expect(core.getPointerTimeline(invalid)).rejects.toMatchObject({
+          code: 'TIME_AWARE_QUERY_INVALID',
+        });
+      }
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('sweeps due active workspaces in deterministic bounded order with append-only history', async () => {
     const tmp = await mkdtemp(path.join(os.tmpdir(), 'time-aware-workspace-sweep-'));
     try {

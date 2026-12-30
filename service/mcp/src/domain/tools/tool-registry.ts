@@ -51,6 +51,10 @@ import {
   RegistryGetCommitAncestryOutputSchema,
 } from '../../contracts/tools/registry-get-commit-ancestry.js';
 import {
+  RegistryGetPointerTimelineInputSchema,
+  RegistryGetPointerTimelineOutputSchema,
+} from '../../contracts/tools/registry-get-pointer-timeline.js';
+import {
   RegistryListRefsInputSchema,
   RegistryListRefsOutputSchema,
 } from '../../contracts/tools/registry-list-refs.js';
@@ -549,6 +553,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetCommitAncestryInputSchema,
         outputSchema: RegistryGetCommitAncestryOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetPointerTimeline,
+        version: '1.0.0',
+        description:
+          'Read-only bounded pointer activity timeline across ref and workspace immutable history records: newest-first entries with pointer kind/name/version, operation, author, recorded_at, target/previous target commits, lifecycle status transitions, and the underlying history entry. Optional filters pointer_kind (ref|workspace), exact pointer_name/author, inclusive recorded_at since/until, ISO-like valid_at/transaction_as_of (pointer and target commit visibility), limit (1..200, default 50), and offset (>=0, default 0); returns total/limit/offset/has_more. Invalid queries return VALIDATION_ERROR; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetPointerTimelineInputSchema,
+        outputSchema: RegistryGetPointerTimelineOutputSchema,
       },
       {
         name: ToolName.RegistryListRefs,

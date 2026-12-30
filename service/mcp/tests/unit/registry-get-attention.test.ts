@@ -356,6 +356,7 @@ function makeExecuteUseCase(overrides: {
     getCommit: vi.fn(),
     getCommitDiff: vi.fn(),
     getCommitAncestry: vi.fn(),
+    getPointerTimeline: vi.fn(),
     listRefs: vi.fn(),
     getRef: vi.fn(),
     listRefHistory: vi.fn(),

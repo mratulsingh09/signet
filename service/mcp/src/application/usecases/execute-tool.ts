@@ -30,6 +30,7 @@ import type { RegistryListCommitsInput } from '../../contracts/tools/registry-li
 import type { RegistryGetCommitInput } from '../../contracts/tools/registry-get-commit.js';
 import type { RegistryGetCommitDiffInput } from '../../contracts/tools/registry-get-commit-diff.js';
 import type { RegistryGetCommitAncestryInput } from '../../contracts/tools/registry-get-commit-ancestry.js';
+import type { RegistryGetPointerTimelineInput } from '../../contracts/tools/registry-get-pointer-timeline.js';
 import type { RegistryListRefsInput } from '../../contracts/tools/registry-list-refs.js';
 import type { RegistryGetRefInput } from '../../contracts/tools/registry-get-ref.js';
 import type { RegistryListRefHistoryInput } from '../../contracts/tools/registry-list-ref-history.js';
@@ -369,6 +370,11 @@ async function executeToolByName(
     case ToolName.RegistryGetCommitAncestry:
       return await connectors.registry.getCommitAncestry(
         parsedInput as RegistryGetCommitAncestryInput,
+        ctx,
+      );
+    case ToolName.RegistryGetPointerTimeline:
+      return await connectors.registry.getPointerTimeline(
+        parsedInput as RegistryGetPointerTimelineInput,
         ctx,
       );
     case ToolName.RegistryListRefs:

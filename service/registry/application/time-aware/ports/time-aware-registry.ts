@@ -24,6 +24,44 @@ export const TIME_AWARE_COMMIT_ANCESTRY_MAX_DEPTH = 25;
 export const TIME_AWARE_COMMIT_ANCESTRY_DEFAULT_NODES = 200;
 export const TIME_AWARE_COMMIT_ANCESTRY_MAX_NODES = 500;
 
+export const TIME_AWARE_POINTER_TIMELINE_DEFAULT_LIMIT = 50;
+export const TIME_AWARE_POINTER_TIMELINE_MAX_LIMIT = 200;
+
+export type TimeAwarePointerKind = 'ref' | 'workspace';
+
+export type TimeAwarePointerTimelineEntry = {
+  pointer_kind: TimeAwarePointerKind;
+  pointer_name: string;
+  pointer_urn: string;
+  pointer_version: number;
+  operation: string;
+  author: string;
+  recorded_at: string;
+  target_commit_urn: string | null;
+  previous_target_urn: string | null;
+  status: string | null;
+  previous_status: string | null;
+  history_entry: TimeAwareSummary;
+};
+
+export type TimeAwarePointerTimelineQuery = TimeAwareTemporalQuery & {
+  pointer_kind?: TimeAwarePointerKind;
+  pointer_name?: string;
+  author?: string;
+  since?: string;
+  until?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export type TimeAwarePointerTimeline = {
+  entries: TimeAwarePointerTimelineEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+};
+
 export type TimeAwareCommitAncestryNode = {
   commit: TimeAwareSummary;
   depth: number;
@@ -475,6 +513,7 @@ export interface TimeAwareRegistry {
       max_nodes?: number;
     } & TimeAwareTemporalQuery,
   ): Promise<TimeAwareCommitAncestry | null>;
+  getPointerTimeline(input?: TimeAwarePointerTimelineQuery): Promise<TimeAwarePointerTimeline>;
   listCommits(input?: TimeAwareTemporalQuery): Promise<{ commits: TimeAwareSummary[] }>;
 
   createRef(input: TimeAwareRefInput): Promise<CreateResult<TimeAwareSummary>>;

@@ -2707,6 +2707,9 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
     getCommitAncestry: async (commitId) => {
       throw new Error(`getCommitAncestry(${commitId}) not stubbed`);
     },
+    getPointerTimeline: async () => {
+      throw new Error('getPointerTimeline not stubbed');
+    },
     listRefs: async () => ({ refs: [] }),
     getRef: async (refName) => {
       throw new Error(`getRef(${refName}) not stubbed`);

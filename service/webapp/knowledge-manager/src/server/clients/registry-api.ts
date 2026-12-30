@@ -1023,6 +1023,29 @@ export type TimeAwareCommitAncestry = {
   parent_edges: TimeAwareCommitAncestryEdge[];
 };
 
+export type TimeAwarePointerTimelineEntry = {
+  pointer_kind: 'ref' | 'workspace';
+  pointer_name: string;
+  pointer_urn: string;
+  pointer_version: number;
+  operation: string;
+  author: string;
+  recorded_at: string;
+  target_commit_urn: string | null;
+  previous_target_urn: string | null;
+  status: string | null;
+  previous_status: string | null;
+  history_entry: TimeAwareSummary;
+};
+
+export type TimeAwarePointerTimeline = {
+  entries: TimeAwarePointerTimelineEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+};
+
 export type TimeAwareArtifactManifestDiff = {
   manifest: TimeAwareSummary;
   base_manifest: TimeAwareSummary | null;
@@ -1761,6 +1784,17 @@ export interface RegistryApiClient {
       transactionAsOf?: string;
     },
   ): Promise<TimeAwareCommitAncestry>;
+  getPointerTimeline(opts?: {
+    pointerKind?: 'ref' | 'workspace';
+    pointerName?: string;
+    author?: string;
+    since?: string;
+    until?: string;
+    limit?: number;
+    offset?: number;
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<TimeAwarePointerTimeline>;
   listRefs(opts?: {
     commitUrn?: string;
     validAt?: string;
@@ -2306,6 +2340,20 @@ export class HttpRegistryApiClient implements RegistryApiClient {
     return await this.fetchJson(
       `/v1/time-aware/commits/${encodeURIComponent(commitId)}/ancestry${timeAwareQuery(opts ?? {})}`,
     );
+  }
+
+  async getPointerTimeline(opts?: {
+    pointerKind?: 'ref' | 'workspace';
+    pointerName?: string;
+    author?: string;
+    since?: string;
+    until?: string;
+    limit?: number;
+    offset?: number;
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<TimeAwarePointerTimeline> {
+    return await this.fetchJson(`/v1/time-aware/timeline${timeAwareQuery(opts ?? {})}`);
   }
 
   async listRefs(opts?: {
@@ -3036,6 +3084,13 @@ function timeAwareQuery(params: {
   baseManifestId?: string;
   maxDepth?: number;
   maxNodes?: number;
+  pointerKind?: 'ref' | 'workspace';
+  pointerName?: string;
+  author?: string;
+  since?: string;
+  until?: string;
+  limit?: number;
+  offset?: number;
   validAt?: string;
   transactionAsOf?: string;
 }): string {
@@ -3046,6 +3101,13 @@ function timeAwareQuery(params: {
   if (params.baseManifestId) query.set('base_manifest_id', params.baseManifestId);
   if (params.maxDepth !== undefined) query.set('max_depth', String(params.maxDepth));
   if (params.maxNodes !== undefined) query.set('max_nodes', String(params.maxNodes));
+  if (params.pointerKind) query.set('pointer_kind', params.pointerKind);
+  if (params.pointerName) query.set('pointer_name', params.pointerName);
+  if (params.author) query.set('author', params.author);
+  if (params.since) query.set('since', params.since);
+  if (params.until) query.set('until', params.until);
+  if (params.limit !== undefined) query.set('limit', String(params.limit));
+  if (params.offset !== undefined) query.set('offset', String(params.offset));
   if (params.validAt) query.set('valid_at', params.validAt);
   if (params.transactionAsOf) query.set('transaction_as_of', params.transactionAsOf);
   const suffix = query.toString();

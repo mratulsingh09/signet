@@ -64,6 +64,10 @@ import type {
   RegistryGetCommitAncestryOutput,
 } from '../../contracts/tools/registry-get-commit-ancestry.js';
 import type {
+  RegistryGetPointerTimelineInput,
+  RegistryGetPointerTimelineOutput,
+} from '../../contracts/tools/registry-get-pointer-timeline.js';
+import type {
   RegistryListRefsInput,
   RegistryListRefsOutput,
 } from '../../contracts/tools/registry-list-refs.js';
@@ -386,6 +390,10 @@ export interface RegistryConnector {
     input: RegistryGetCommitAncestryInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetCommitAncestryOutput>;
+  getPointerTimeline(
+    input: RegistryGetPointerTimelineInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetPointerTimelineOutput>;
   listRefs(input: RegistryListRefsInput, ctx: ExecutionContext): Promise<RegistryListRefsOutput>;
   getRef(input: RegistryGetRefInput, ctx: ExecutionContext): Promise<RegistryGetRefOutput>;
   listRefHistory(

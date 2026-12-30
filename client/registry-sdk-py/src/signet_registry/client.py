@@ -524,6 +524,36 @@ class RegistryClient:
             ),
         )
 
+    def get_pointer_timeline(
+        self,
+        *,
+        pointer_kind: Optional[str] = None,
+        pointer_name: Optional[str] = None,
+        author: Optional[str] = None,
+        since: Optional[str] = None,
+        until: Optional[str] = None,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+        valid_at: Optional[str] = None,
+        transaction_as_of: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/time-aware/timeline",
+            _without_none(
+                {
+                    "pointer_kind": pointer_kind,
+                    "pointer_name": pointer_name,
+                    "author": author,
+                    "since": since,
+                    "until": until,
+                    "limit": limit,
+                    "offset": offset,
+                    "valid_at": valid_at,
+                    "transaction_as_of": transaction_as_of,
+                }
+            ),
+        )
+
     def list_refs(
         self,
         *,

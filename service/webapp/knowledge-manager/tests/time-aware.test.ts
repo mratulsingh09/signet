@@ -9,6 +9,7 @@ import {
   type TimeAwareCommitAncestry,
   type TimeAwareCommitDetails,
   type TimeAwareCommitDiff,
+  type TimeAwarePointerTimeline,
   type TimeAwareRefDetails,
   type TimeAwareSummary,
   type TimeAwareTagDetails,
@@ -114,6 +115,60 @@ const commitAncestryFixture: TimeAwareCommitAncestry = {
   ancestors: [{ commit: commitParent, depth: 1 }],
   parent_edges: [{ commit_urn: commitMain.urn, parent_commit_urn: commitParent.urn }],
 };
+const pointerTimelineFixture: TimeAwarePointerTimeline = {
+  entries: [
+    {
+      pointer_kind: 'ref',
+      pointer_name: 'main',
+      pointer_urn: refMain.urn,
+      pointer_version: 2,
+      operation: 'move',
+      author: 'alice',
+      recorded_at: '2026-03-05T00:00:00.000Z',
+      target_commit_urn: commitMain.urn,
+      previous_target_urn: commitParent.urn,
+      status: null,
+      previous_status: null,
+      history_entry: {
+        urn: 'urn:sg:pointer-history:ref:main:v2',
+        properties: {
+          pointer_kind: 'REF',
+          pointer_name: 'main',
+          pointer_version: 2,
+          operation: 'move',
+          target_commit_urn: commitMain.urn,
+        },
+      },
+    },
+    {
+      pointer_kind: 'workspace',
+      pointer_name: 'ws-1',
+      pointer_urn: workspaceWs1.urn,
+      pointer_version: 2,
+      operation: 'transition',
+      author: 'carol',
+      recorded_at: '2026-03-04T00:00:00.000Z',
+      target_commit_urn: commitMain.urn,
+      previous_target_urn: commitMain.urn,
+      status: 'promoted',
+      previous_status: 'active',
+      history_entry: {
+        urn: 'urn:sg:pointer-history:workspace:ws-1:v2',
+        properties: {
+          pointer_kind: 'WORKSPACE',
+          pointer_name: 'ws-1',
+          pointer_version: 2,
+          operation: 'transition',
+          status: 'promoted',
+        },
+      },
+    },
+  ],
+  total: 2,
+  limit: 50,
+  offset: 0,
+  has_more: false,
+};
 const refDetailsFixture: TimeAwareRefDetails = {
   ref: refMain,
   target_commit: commitMain,
@@ -162,6 +217,15 @@ const workspaceHistoryFixture: TimeAwareWorkspaceHistory = {
 
 type TemporalOpts = { validAt?: string; transactionAsOf?: string };
 type AncestryOpts = TemporalOpts & { maxDepth?: number; maxNodes?: number };
+type TimelineOpts = TemporalOpts & {
+  pointerKind?: 'ref' | 'workspace';
+  pointerName?: string;
+  author?: string;
+  since?: string;
+  until?: string;
+  limit?: number;
+  offset?: number;
+};
 type RefFilterOpts = { commitUrn?: string; validAt?: string; transactionAsOf?: string };
 type WorkspaceFilterOpts = { baseCommitUrn?: string; validAt?: string; transactionAsOf?: string };
 
@@ -177,6 +241,7 @@ function makeTimeAwareApp(
       commitId: string,
       opts?: AncestryOpts,
     ) => Promise<TimeAwareCommitAncestry>;
+    getPointerTimeline?: (opts?: TimelineOpts) => Promise<TimeAwarePointerTimeline>;
     listRefs?: (opts?: RefFilterOpts) => Promise<{ refs: TimeAwareSummary[] }>;
     getRef?: (refName: string, opts?: TemporalOpts) => Promise<TimeAwareRefDetails>;
     getRefHistory?: (refName: string, opts?: TemporalOpts) => Promise<{
@@ -208,6 +273,7 @@ function makeTimeAwareApp(
       commitId: string;
       opts: AncestryOpts | undefined;
     }>,
+    getPointerTimelines: [] as Array<TimelineOpts | undefined>,
     getRefs: [] as Array<{ refName: string; opts: TemporalOpts | undefined }>,
     getRefHistories: [] as Array<{ refName: string; opts: TemporalOpts | undefined }>,
     getTags: [] as Array<{ tagName: string; opts: TemporalOpts | undefined }>,
@@ -237,6 +303,11 @@ function makeTimeAwareApp(
       calls.getCommitAncestries.push({ commitId, opts });
       if (options.getCommitAncestry) return await options.getCommitAncestry(commitId, opts);
       return commitAncestryFixture;
+    },
+    getPointerTimeline: async (opts?: TimelineOpts) => {
+      calls.getPointerTimelines.push(opts);
+      if (options.getPointerTimeline) return await options.getPointerTimeline(opts);
+      return pointerTimelineFixture;
     },
     listRefs: async (opts?: RefFilterOpts) => {
       calls.refs.push(opts);
@@ -340,6 +411,7 @@ describe('HttpRegistryApiClient time-aware reads', () => {
         if (pathname === '/v1/time-aware/commits') body = { commits: [commitMain] };
         else if (pathname === '/v1/time-aware/commits/c%2F1/diff') body = commitDiffFixture;
         else if (pathname === '/v1/time-aware/commits/c%2F1/ancestry') body = commitAncestryFixture;
+        else if (pathname === '/v1/time-aware/timeline') body = pointerTimelineFixture;
         else if (pathname.startsWith('/v1/time-aware/commits/')) body = commitDetailsFixture;
         else if (pathname === '/v1/time-aware/refs') body = { refs: [refMain] };
         else if (pathname === '/v1/time-aware/workspaces/ws%2F1/history') body = {
@@ -392,6 +464,19 @@ describe('HttpRegistryApiClient time-aware reads', () => {
       }),
     ).resolves.toEqual(commitAncestryFixture);
     await expect(
+      client.getPointerTimeline({
+        pointerKind: 'ref',
+        pointerName: 'main',
+        author: 'alice',
+        since: '2026-03-01T00:00:00Z',
+        until: '2026-03-10T00:00:00Z',
+        limit: 10,
+        offset: 2,
+        validAt: '2026-03-03T00:00:00Z',
+        transactionAsOf: '2026-03-10T00:00:00Z',
+      }),
+    ).resolves.toEqual(pointerTimelineFixture);
+    await expect(
       client.listRefs({ commitUrn: 'urn:sg:commit:c-main', validAt: '2026-03-03T00:00:00Z' }),
     ).resolves.toEqual({ refs: [refMain] });
     await expect(
@@ -438,6 +523,7 @@ describe('HttpRegistryApiClient time-aware reads', () => {
       `${apiOrigin}/v1/time-aware/commits/c%2F1?valid_at=2026-03-03T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/commits/c%2F1/diff?base_commit_id=c-root&valid_at=2026-03-03T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/commits/c%2F1/ancestry?max_depth=3&max_nodes=50&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z`,
+      `${apiOrigin}/v1/time-aware/timeline?pointer_kind=ref&pointer_name=main&author=alice&since=2026-03-01T00%3A00%3A00Z&until=2026-03-10T00%3A00%3A00Z&limit=10&offset=2&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/refs?commit_urn=urn%3Asg%3Acommit%3Ac-main&valid_at=2026-03-03T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/refs/refs%2Fmain?valid_at=2026-03-03T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/refs/refs%2Fmain/history?transaction_as_of=2026-03-10T00%3A00%3A00Z`,
@@ -487,6 +573,7 @@ describe('GET /time-aware', () => {
     const html = await res.text();
 
     expect(calls.commits).toEqual([{}]);
+    expect(calls.getPointerTimelines).toEqual([{}]);
     expect(calls.refs).toEqual([{}]);
     expect(calls.tags).toEqual([{}]);
     expect(calls.workspaces).toEqual([{}]);
@@ -509,6 +596,13 @@ describe('GET /time-aware', () => {
       ['base_commit_id', 500],
       ['max_depth', 2],
       ['max_nodes', 3],
+      ['pointer_kind', 20],
+      ['pointer_name', 500],
+      ['author', 200],
+      ['since', 100],
+      ['until', 100],
+      ['limit', 3],
+      ['offset', 9],
       ['ref_name', 500],
       ['tag_name', 500],
       ['workspace_id', 500],
@@ -520,6 +614,11 @@ describe('GET /time-aware', () => {
       'Nothing on this page creates commits, refs, tags, workspaces, GC jobs, or drafts',
     );
     expect(html).toContain('id="time-aware-commits-table"');
+    expect(html).toContain('id="time-aware-pointer-timeline-panel"');
+    expect(html).toContain('id="time-aware-pointer-timeline-table"');
+    expect(html).toContain('urn:sg:pointer-history:ref:main:v2');
+    expect(html).toContain('urn:sg:pointer-history:workspace:ws-1:v2');
+    expect(html).toContain('active → promoted');
     expect(html).toContain('id="time-aware-refs-table"');
     expect(html).toContain('id="time-aware-tags-table"');
     expect(html).toContain('id="time-aware-workspaces-table"');
@@ -556,13 +655,26 @@ describe('GET /time-aware', () => {
     const { app, calls } = makeTimeAwareApp();
 
     const res = await app.request(
-      '/time-aware?valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z&commit_urn=urn%3Asg%3Acommit%3Ac-main&base_commit_urn=urn%3Asg%3Acommit%3Ac-main&commit_id=c-main&base_commit_id=c-root&max_depth=3&max_nodes=50&ref_name=main&tag_name=v1&workspace_id=ws-1',
+      '/time-aware?valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z&commit_urn=urn%3Asg%3Acommit%3Ac-main&base_commit_urn=urn%3Asg%3Acommit%3Ac-main&commit_id=c-main&base_commit_id=c-root&max_depth=3&max_nodes=50&pointer_kind=ref&pointer_name=main&author=alice&since=2026-03-01T00%3A00%3A00Z&until=2026-03-10T00%3A00%3A00Z&limit=10&offset=2&ref_name=main&tag_name=v1&workspace_id=ws-1',
     );
     expect(res.status).toBe(200);
     const html = await res.text();
 
     expect(calls.commits).toEqual([
       { validAt: '2026-03-03T00:00:00Z', transactionAsOf: '2026-03-10T00:00:00Z' },
+    ]);
+    expect(calls.getPointerTimelines).toEqual([
+      {
+        pointerKind: 'ref',
+        pointerName: 'main',
+        author: 'alice',
+        since: '2026-03-01T00:00:00Z',
+        until: '2026-03-10T00:00:00Z',
+        limit: 10,
+        offset: 2,
+        validAt: '2026-03-03T00:00:00Z',
+        transactionAsOf: '2026-03-10T00:00:00Z',
+      },
     ]);
     expect(calls.refs).toEqual([
       {
@@ -657,8 +769,18 @@ describe('GET /time-aware', () => {
     expect(html).toContain('Commit ancestry graph <code>c-main</code>');
     expect(html).toContain('id="time-aware-commit-ancestry-ancestors"');
     expect(html).toContain('id="time-aware-commit-ancestry-edges"');
+    expect(html).toContain('id="time-aware-pointer-timeline-panel"');
+    expect(html).toContain('id="time-aware-pointer-timeline-table"');
+    expect(html).toContain('Showing 2 of 2 matching entries (limit 50, offset 0, no more entries)');
+    expect(html).toContain('urn:sg:pointer-history:ref:main:v2');
+    expect(html).toContain('active → promoted');
     expect(html).toContain('value="3"');
     expect(html).toContain('value="50"');
+    expect(html).toContain('value="ref"');
+    expect(html).toContain('value="alice"');
+    expect(html).toContain('value="2026-03-01T00:00:00Z"');
+    expect(html).toContain('value="10"');
+    expect(html).toContain('value="2"');
     expect(html).toContain('id="time-aware-manifest-diff-added"');
     expect(html).toContain('id="time-aware-blob-diff-added"');
     expect(html).toContain('urn:sg:commit:c-root');
@@ -771,6 +893,7 @@ describe('GET /time-aware', () => {
 
     const callsBeforeBlank = {
       commits: calls.commits.length,
+      getPointerTimelines: calls.getPointerTimelines.length,
       refs: calls.refs.length,
       tags: calls.tags.length,
       workspaces: calls.workspaces.length,
@@ -785,6 +908,8 @@ describe('GET /time-aware', () => {
     );
     expect(blank.status).toBe(200);
     expect(calls.commits.at(-1)).toEqual({});
+    expect(calls.getPointerTimelines).toHaveLength(callsBeforeBlank.getPointerTimelines + 1);
+    expect(calls.getPointerTimelines.at(-1)).toEqual({});
     expect(calls.refs.at(-1)).toEqual({});
     expect(calls.tags.at(-1)).toEqual({});
     expect(calls.workspaces.at(-1)).toEqual({});
@@ -813,15 +938,35 @@ describe('GET /time-aware', () => {
       expect(html).toContain(`${param} must be at most 100 characters.`);
     }
 
+    for (const param of ['since', 'until'] as const) {
+      for (const raw of ['not-a-date', '2026-13-99']) {
+        const res = await app.request(`/time-aware?${param}=${encodeURIComponent(raw)}`);
+        expect(res.status).toBe(400);
+        const html = await res.text();
+        expect(html).toContain(`${param} must be an ISO-like datetime.`);
+      }
+      const longDate = `2026-03-03T00:00:00.${'0'.repeat(80)}Z`;
+      const res = await app.request(`/time-aware?${param}=${encodeURIComponent(longDate)}`);
+      expect(res.status).toBe(400);
+      const html = await res.text();
+      expect(html).toContain(`${param} must be at most 100 characters.`);
+    }
+
     for (const [param, message] of [
       ['commit_urn', 'Commit URN must be at most 500 characters.'],
       ['base_commit_urn', 'Base commit URN must be at most 500 characters.'],
       ['commit_id', 'Commit id must be at most 500 characters.'],
+      ['pointer_name', 'pointer_name must be at most 500 characters.'],
+      ['author', 'author must be at most 200 characters.'],
       ['ref_name', 'Ref name must be at most 500 characters.'],
       ['tag_name', 'Tag name must be at most 500 characters.'],
       ['workspace_id', 'Workspace id must be at most 500 characters.'],
     ] as const) {
-      const res = await app.request(`/time-aware?${param}=${'x'.repeat(501)}`);
+      const res = await app.request(
+        `/time-aware?${param}=${encodeURIComponent(
+          param === 'author' ? 'x'.repeat(201) : 'x'.repeat(501),
+        )}`,
+      );
       expect(res.status).toBe(400);
       const html = await res.text();
       expect(html).toContain(message);
@@ -834,8 +979,26 @@ describe('GET /time-aware', () => {
       ['max_depth', 'abc', 'max_depth must be an integer between 1 and 25.'],
       ['max_nodes', '0', 'max_nodes must be an integer between 1 and 500.'],
       ['max_nodes', '501', 'max_nodes must be an integer between 1 and 500.'],
+      ['limit', '0', 'limit must be an integer between 1 and 200.'],
+      ['limit', '201', 'limit must be an integer between 1 and 200.'],
+      ['limit', 'abc', 'limit must be an integer between 1 and 200.'],
+      ['offset', '-1', 'offset must be a non-negative integer.'],
+      ['offset', 'abc', 'offset must be a non-negative integer.'],
     ] as const) {
       const res = await app.request(`/time-aware?${param}=${raw}`);
+      expect(res.status).toBe(400);
+      const html = await res.text();
+      expect(html).toContain(message);
+      expect(html).not.toContain('id="time-aware-commits-table"');
+    }
+    for (const [query, message] of [
+      ['pointer_kind=tag', 'pointer_kind must be ref or workspace.'],
+      [
+        'since=2026-03-05T00%3A00%3A00Z&until=2026-03-01T00%3A00%3A00Z',
+        'since must not be after until.',
+      ],
+    ] as const) {
+      const res = await app.request(`/time-aware?${query}`);
       expect(res.status).toBe(400);
       const html = await res.text();
       expect(html).toContain(message);
@@ -867,6 +1030,7 @@ describe('GET /time-aware', () => {
       getCommits: [],
       getCommitDiffs: [],
       getCommitAncestries: [],
+      getPointerTimelines: [],
       getRefs: [],
       getRefHistories: [],
       getTags: [],
@@ -1007,6 +1171,23 @@ describe('GET /time-aware', () => {
     expect(listHtml).toContain('id="time-aware-refs-table"');
     expect(listHtml).toContain('id="time-aware-tags-table"');
     expect(listHtml).toContain('id="time-aware-workspaces-table"');
+
+    const timelineFailure = makeTimeAwareApp({
+      getPointerTimeline: async () => {
+        throw new RegistryApiError(
+          'Pointer timeline unavailable.',
+          503,
+          'POINTER_TIMELINE_UNAVAILABLE',
+        );
+      },
+    });
+    const timelineFailureRes = await timelineFailure.app.request('/time-aware');
+    expect(timelineFailureRes.status).toBe(503);
+    const timelineFailureHtml = await timelineFailureRes.text();
+    expect(timelineFailureHtml).toContain('Pointer timeline unavailable.');
+    expect(timelineFailureHtml).not.toContain('id="time-aware-pointer-timeline-panel"');
+    expect(timelineFailureHtml).toContain('id="time-aware-commits-table"');
+    expect(timelineFailureHtml).toContain('id="time-aware-refs-table"');
 
     const precedence = makeTimeAwareApp({
       listRefs: async () => {

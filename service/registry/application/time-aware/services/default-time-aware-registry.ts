@@ -47,8 +47,14 @@ import {
   TIME_AWARE_COMMIT_ANCESTRY_DEFAULT_NODES,
   TIME_AWARE_COMMIT_ANCESTRY_MAX_DEPTH,
   TIME_AWARE_COMMIT_ANCESTRY_MAX_NODES,
+  TIME_AWARE_POINTER_TIMELINE_DEFAULT_LIMIT,
+  TIME_AWARE_POINTER_TIMELINE_MAX_LIMIT,
   type TimeAwareCommitAncestry,
   type TimeAwareCommitAncestryEdge,
+  type TimeAwarePointerKind,
+  type TimeAwarePointerTimeline,
+  type TimeAwarePointerTimelineEntry,
+  type TimeAwarePointerTimelineQuery,
 } from '../ports/time-aware-registry.js';
 import type {
   CreateResult,
@@ -455,6 +461,131 @@ export class DefaultTimeAwareRegistry implements TimeAwareRegistry {
           left.commit_urn.localeCompare(right.commit_urn) ||
           left.parent_commit_urn.localeCompare(right.parent_commit_urn),
       ),
+    };
+  }
+
+  async getPointerTimeline(
+    input?: TimeAwarePointerTimelineQuery,
+  ): Promise<TimeAwarePointerTimeline> {
+    const query = input ?? {};
+    const limit = query.limit ?? TIME_AWARE_POINTER_TIMELINE_DEFAULT_LIMIT;
+    const offset = query.offset ?? 0;
+    if (
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > TIME_AWARE_POINTER_TIMELINE_MAX_LIMIT
+    ) {
+      throw new TimeAwareRegistryError(
+        'TIME_AWARE_QUERY_INVALID',
+        `limit must be an integer between 1 and ${TIME_AWARE_POINTER_TIMELINE_MAX_LIMIT}.`,
+      );
+    }
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      throw new TimeAwareRegistryError(
+        'TIME_AWARE_QUERY_INVALID',
+        'offset must be a non-negative integer.',
+      );
+    }
+    if (
+      query.pointer_kind !== undefined &&
+      query.pointer_kind !== 'ref' &&
+      query.pointer_kind !== 'workspace'
+    ) {
+      throw new TimeAwareRegistryError(
+        'TIME_AWARE_QUERY_INVALID',
+        'pointer_kind must be "ref" or "workspace".',
+      );
+    }
+    const pointerNameFilter = validatedTimelineTextFilter(query.pointer_name, 'pointer_name', 500);
+    const authorFilter = validatedTimelineTextFilter(query.author, 'author', 200);
+    const since = validatedTimelineInstantFilter(query.since, 'since');
+    const until = validatedTimelineInstantFilter(query.until, 'until');
+    if (since !== null && until !== null && since > until) {
+      throw new TimeAwareRegistryError(
+        'TIME_AWARE_QUERY_INVALID',
+        'since must not be after until.',
+      );
+    }
+
+    const nodes = await this.deps.graph.listNodesByType('POINTER_HISTORY');
+    const entries: TimeAwarePointerTimelineEntry[] = [];
+    for (const node of nodes) {
+      if (!matchesTemporalQuery(node, query)) continue;
+      const properties = node.properties;
+      const rawKind = properties['pointer_kind'];
+      const kind: TimeAwarePointerKind | null =
+        rawKind === 'REF' ? 'ref' : rawKind === 'WORKSPACE' ? 'workspace' : null;
+      if (!kind) continue;
+      if (query.pointer_kind !== undefined && kind !== query.pointer_kind) continue;
+      const pointerName = properties['pointer_name'];
+      if (typeof pointerName !== 'string' || pointerName.length === 0) continue;
+      if (pointerNameFilter !== undefined && pointerName !== pointerNameFilter) continue;
+      const pointerUrn = properties['pointer_urn'];
+      if (typeof pointerUrn !== 'string' || pointerUrn.length === 0) continue;
+      const operation = properties['operation'];
+      if (typeof operation !== 'string' || operation.length === 0) continue;
+      const author = properties['author'];
+      if (typeof author !== 'string' || author.length === 0) continue;
+      if (authorFilter !== undefined && author !== authorFilter) continue;
+      const recordedAt = properties['recorded_at'];
+      const recordedAtInstant = typeof recordedAt === 'string' ? parseInstant(recordedAt) : null;
+      if (typeof recordedAt !== 'string' || recordedAtInstant === null) continue;
+      if (since !== null && recordedAtInstant < since) continue;
+      if (until !== null && recordedAtInstant > until) continue;
+      const targetCommitUrn = properties['target_commit_urn'];
+      if (typeof targetCommitUrn !== 'string' || targetCommitUrn.length === 0) continue;
+      const pointer = await this.deps.graph.getNode(pointerUrn);
+      const pointerEntityType = kind === 'ref' ? 'REF' : 'WORKSPACE';
+      if (
+        !pointer ||
+        pointer.entity_type !== pointerEntityType ||
+        !matchesTemporalQuery(pointer, query)
+      ) {
+        continue;
+      }
+      const targetCommit = await this.deps.graph.getNode(targetCommitUrn);
+      if (
+        !targetCommit ||
+        targetCommit.entity_type !== 'COMMIT' ||
+        !matchesTemporalQuery(targetCommit, query)
+      ) {
+        continue;
+      }
+      const previousTargetUrn = properties['previous_target_urn'];
+      entries.push({
+        pointer_kind: kind,
+        pointer_name: pointerName,
+        pointer_urn: pointerUrn,
+        pointer_version: pointerVersionOf(properties),
+        operation,
+        author,
+        recorded_at: recordedAt,
+        target_commit_urn: targetCommitUrn,
+        previous_target_urn:
+          typeof previousTargetUrn === 'string' && previousTargetUrn.length > 0
+            ? previousTargetUrn
+            : null,
+        status: typeof properties['status'] === 'string' ? properties['status'] : null,
+        previous_status:
+          typeof properties['previous_status'] === 'string'
+            ? properties['previous_status']
+            : null,
+        history_entry: toSummary(node),
+      });
+    }
+    entries.sort(
+      (left, right) =>
+        parseInstant(right.recorded_at)! - parseInstant(left.recorded_at)! ||
+        left.history_entry.urn.localeCompare(right.history_entry.urn),
+    );
+    const total = entries.length;
+    const page = entries.slice(offset, offset + limit);
+    return {
+      entries: page,
+      total,
+      limit,
+      offset,
+      has_more: offset + page.length < total,
     };
   }
 
@@ -7108,6 +7239,46 @@ function dedupeBlockers(items: TimeAwareGcPlanBlocker[]) {
 
 function nowIso() {
   return new Date().toISOString();
+}
+
+function validatedTimelineTextFilter(
+  value: string | undefined,
+  label: string,
+  maxLength: number,
+): string | undefined {
+  if (value === undefined) return undefined;
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > maxLength ||
+    hasLoneSurrogate(value)
+  ) {
+    throw new TimeAwareRegistryError(
+      'TIME_AWARE_QUERY_INVALID',
+      `${label} must be a non-empty well-formed string of at most ${maxLength} characters.`,
+    );
+  }
+  return value;
+}
+
+function validatedTimelineInstantFilter(
+  value: string | undefined,
+  label: string,
+): number | null {
+  if (value === undefined) return null;
+  const parsed = parseInstant(value);
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > 100 ||
+    parsed === null
+  ) {
+    throw new TimeAwareRegistryError(
+      'TIME_AWARE_QUERY_INVALID',
+      `${label} must be an ISO-like datetime of at most 100 characters.`,
+    );
+  }
+  return parsed;
 }
 
 function parseInstant(value?: string) {
