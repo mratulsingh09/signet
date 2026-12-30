@@ -1023,6 +1023,25 @@ export type TimeAwareCommitAncestry = {
   parent_edges: TimeAwareCommitAncestryEdge[];
 };
 
+export type TimeAwareCommitDescendantNode = {
+  commit: TimeAwareSummary;
+  depth: number;
+};
+
+export type TimeAwareCommitChildEdge = {
+  parent_commit_urn: string;
+  child_commit_urn: string;
+};
+
+export type TimeAwareCommitDescendants = {
+  commit: TimeAwareSummary;
+  max_depth: number;
+  max_nodes: number;
+  truncated: boolean;
+  descendants: TimeAwareCommitDescendantNode[];
+  child_edges: TimeAwareCommitChildEdge[];
+};
+
 export type TimeAwarePointerTimelineEntry = {
   pointer_kind: 'ref' | 'workspace';
   pointer_name: string;
@@ -1784,6 +1803,15 @@ export interface RegistryApiClient {
       transactionAsOf?: string;
     },
   ): Promise<TimeAwareCommitAncestry>;
+  getCommitDescendants(
+    commitId: string,
+    opts?: {
+      maxDepth?: number;
+      maxNodes?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    },
+  ): Promise<TimeAwareCommitDescendants>;
   getPointerTimeline(opts?: {
     pointerKind?: 'ref' | 'workspace';
     pointerName?: string;
@@ -2339,6 +2367,20 @@ export class HttpRegistryApiClient implements RegistryApiClient {
   ): Promise<TimeAwareCommitAncestry> {
     return await this.fetchJson(
       `/v1/time-aware/commits/${encodeURIComponent(commitId)}/ancestry${timeAwareQuery(opts ?? {})}`,
+    );
+  }
+
+  async getCommitDescendants(
+    commitId: string,
+    opts?: {
+      maxDepth?: number;
+      maxNodes?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    },
+  ): Promise<TimeAwareCommitDescendants> {
+    return await this.fetchJson(
+      `/v1/time-aware/commits/${encodeURIComponent(commitId)}/descendants${timeAwareQuery(opts ?? {})}`,
     );
   }
 

@@ -1598,6 +1598,106 @@ describe('time-aware routes', () => {
     }
   });
 
+  it('serves read-only bounded commit descendants graphs with filters and validation', async () => {
+    const { app, deps } = await buildTestApp();
+    const c0 = await deps.timeAwareCore.createCommit({
+      commit_id: 'desc-c0',
+      author: 'pablo',
+      message: 'root',
+      transaction_time: '2026-03-01T00:00:00Z',
+    });
+    const c1 = await deps.timeAwareCore.createCommit({
+      commit_id: 'desc-c1',
+      author: 'pablo',
+      message: 'left',
+      parent_commit_urns: [c0.value.urn],
+      transaction_time: '2026-03-02T00:00:00Z',
+    });
+    const c2 = await deps.timeAwareCore.createCommit({
+      commit_id: 'desc-c2',
+      author: 'pablo',
+      message: 'right',
+      parent_commit_urns: [c0.value.urn],
+      transaction_time: '2026-03-14T00:00:00Z',
+    });
+    await deps.timeAwareCore.createCommit({
+      commit_id: 'desc-merge',
+      author: 'pablo',
+      message: 'merge',
+      parent_commit_urns: [c1.value.urn, c2.value.urn],
+      transaction_time: '2026-03-10T00:00:00Z',
+    });
+
+    const descendants = await app.request('/v1/time-aware/commits/desc-c0/descendants');
+    expect(descendants.status, await descendants.clone().text()).toBe(200);
+    await expect(descendants.json()).resolves.toMatchObject({
+      commit: { urn: 'urn:sg:commit:desc-c0' },
+      max_depth: 10,
+      max_nodes: 200,
+      truncated: false,
+      descendants: [
+        { commit: { urn: 'urn:sg:commit:desc-c1' }, depth: 1 },
+        { commit: { urn: 'urn:sg:commit:desc-c2' }, depth: 1 },
+        { commit: { urn: 'urn:sg:commit:desc-merge' }, depth: 2 },
+      ],
+      child_edges: [
+        {
+          parent_commit_urn: 'urn:sg:commit:desc-c0',
+          child_commit_urn: 'urn:sg:commit:desc-c1',
+        },
+        {
+          parent_commit_urn: 'urn:sg:commit:desc-c0',
+          child_commit_urn: 'urn:sg:commit:desc-c2',
+        },
+        {
+          parent_commit_urn: 'urn:sg:commit:desc-c1',
+          child_commit_urn: 'urn:sg:commit:desc-merge',
+        },
+        {
+          parent_commit_urn: 'urn:sg:commit:desc-c2',
+          child_commit_urn: 'urn:sg:commit:desc-merge',
+        },
+      ],
+    });
+
+    const limited = await app.request(
+      '/v1/time-aware/commits/desc-c0/descendants?max_depth=1&max_nodes=1',
+    );
+    expect(limited.status).toBe(200);
+    await expect(limited.json()).resolves.toMatchObject({
+      max_depth: 1,
+      max_nodes: 1,
+      truncated: true,
+      descendants: [{ commit: { urn: 'urn:sg:commit:desc-c1' }, depth: 1 }],
+    });
+
+    const filtered = await app.request(
+      '/v1/time-aware/commits/desc-c0/descendants?transaction_as_of=2026-03-10T00:00:00Z',
+    );
+    expect(filtered.status).toBe(200);
+    await expect(filtered.json()).resolves.toMatchObject({
+      descendants: [
+        { commit: { urn: 'urn:sg:commit:desc-c1' }, depth: 1 },
+        { commit: { urn: 'urn:sg:commit:desc-merge' }, depth: 2 },
+      ],
+    });
+
+    const missing = await app.request('/v1/time-aware/commits/missing/descendants');
+    expect(missing.status).toBe(404);
+    await expect(missing.json()).resolves.toMatchObject({
+      error: { code: 'COMMIT_NOT_FOUND' },
+    });
+    for (const query of ['max_depth=0', 'max_depth=26', 'max_nodes=0', 'max_nodes=501', 'valid_at=nope']) {
+      const invalid = await app.request(
+        `/v1/time-aware/commits/desc-c0/descendants?${query}`,
+      );
+      expect(invalid.status, query).toBe(400);
+      await expect(invalid.json()).resolves.toMatchObject({
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
   it('serves a read-only bounded pointer activity timeline with filters and validation', async () => {
     const { app, deps } = await buildTestApp();
     const c0 = await deps.timeAwareCore.createCommit({

@@ -51,6 +51,10 @@ import {
   RegistryGetCommitAncestryOutputSchema,
 } from '../../contracts/tools/registry-get-commit-ancestry.js';
 import {
+  RegistryGetCommitDescendantsInputSchema,
+  RegistryGetCommitDescendantsOutputSchema,
+} from '../../contracts/tools/registry-get-commit-descendants.js';
+import {
   RegistryGetPointerTimelineInputSchema,
   RegistryGetPointerTimelineOutputSchema,
 } from '../../contracts/tools/registry-get-pointer-timeline.js';
@@ -553,6 +557,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetCommitAncestryInputSchema,
         outputSchema: RegistryGetCommitAncestryOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetCommitDescendants,
+        version: '1.0.0',
+        description:
+          'Read-only bounded time-aware commit descendants graph for commit_id: deterministic breadth-first reverse traversal of sg:parentCommit (children in URN order) with minimum depths and child edges among included commits, bounded by max_depth (1..25, default 10) and max_nodes (1..500, default 200), with truncated=true when matching children fall outside the bounds. Optional ISO-like valid_at/transaction_as_of filters focus and descendant visibility. Missing commits return COMMIT_NOT_FOUND; invalid bounds return VALIDATION_ERROR; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetCommitDescendantsInputSchema,
+        outputSchema: RegistryGetCommitDescendantsOutputSchema,
       },
       {
         name: ToolName.RegistryGetPointerTimeline,

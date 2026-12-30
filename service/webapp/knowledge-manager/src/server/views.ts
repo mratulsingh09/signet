@@ -57,6 +57,7 @@ import type {
   TimeAwareArtifactManifestDiff,
   TimeAwareBlobDelta,
   TimeAwareCommitAncestry,
+  TimeAwareCommitDescendants,
   TimeAwareCommitDetails,
   TimeAwareCommitDiff,
   TimeAwareManifestDelta,
@@ -4599,14 +4600,14 @@ const TIME_AWARE_FIELDS: Array<{
   {
     key: 'maxDepth',
     name: 'max_depth',
-    label: 'Commit ancestry max depth (1..25, optional)',
+    label: 'Commit graph max depth for ancestry/descendants (1..25, optional)',
     placeholder: '10',
     maxLength: 2,
   },
   {
     key: 'maxNodes',
     name: 'max_nodes',
-    label: 'Commit ancestry max nodes (1..500, optional)',
+    label: 'Commit graph max nodes for ancestry/descendants (1..500, optional)',
     placeholder: '200',
     maxLength: 3,
   },
@@ -4992,6 +4993,54 @@ function renderTimeAwareCommitAncestryPanel(input: {
   </section>`;
 }
 
+function renderTimeAwareCommitDescendantsPanel(input: {
+  descendants: TimeAwareCommitDescendants;
+  requestedCommitId: string;
+}): string {
+  const commitId =
+    timeAwareEntityId(input.descendants.commit, 'commit_id', 'urn:sg:commit:') ||
+    input.requestedCommitId;
+  const descendants =
+    input.descendants.descendants.length === 0
+      ? '<p class="muted">No descendant commits within the requested bounds.</p>'
+      : renderTable(
+          ['Depth', 'Commit URN', 'Properties'],
+          input.descendants.descendants.map((entry) => [
+            escapeHtml(String(entry.depth)),
+            `<code>${escapeHtml(entry.commit.urn)}</code> ${copyButton(entry.commit.urn)}`,
+            renderTimeAwareProperties(entry.commit.properties),
+          ]),
+          '',
+          'time-aware-commit-descendants-descendants',
+        );
+  const edges =
+    input.descendants.child_edges.length === 0
+      ? '<p class="muted">No child edges among included commits.</p>'
+      : renderTable(
+          ['Parent commit URN', 'Child commit URN'],
+          input.descendants.child_edges.map((edge) => [
+            `<code>${escapeHtml(edge.parent_commit_urn)}</code>`,
+            `<code>${escapeHtml(edge.child_commit_urn)}</code>`,
+          ]),
+          '',
+          'time-aware-commit-descendants-edges',
+        );
+  return `<section class="panel" id="time-aware-commit-descendants-panel">
+    <h2>Commit descendants graph <code>${escapeHtml(commitId)}</code></h2>
+    <p class="muted">Bounded breadth-first reverse-lineage descendants (max depth ${escapeHtml(
+      String(input.descendants.max_depth),
+    )}, max nodes ${escapeHtml(String(input.descendants.max_nodes))})${
+      input.descendants.truncated
+        ? '; result truncated by the requested bounds.'
+        : '; no matching descendants fell outside the requested bounds.'
+    } Optional temporal filters apply to the focus commit and descendant visibility.</p>
+    <h3>Descendants</h3>
+    ${descendants}
+    <h3>Child edges</h3>
+    ${edges}
+  </section>`;
+}
+
 function renderTimeAwarePointerTimelinePanel(input: {
   timeline: TimeAwarePointerTimeline;
   values: TimeAwareFormValues;
@@ -5126,6 +5175,7 @@ export function renderTimeAware(input: {
   selectedCommit?: TimeAwareCommitDetails;
   selectedCommitDiff?: TimeAwareCommitDiff;
   selectedCommitAncestry?: TimeAwareCommitAncestry;
+  selectedCommitDescendants?: TimeAwareCommitDescendants;
   pointerTimeline?: TimeAwarePointerTimeline;
   selectedRef?: TimeAwareRefDetails;
   selectedRefHistory?: TimeAwareRefHistory;
@@ -5217,6 +5267,12 @@ export function renderTimeAware(input: {
   const selectedCommitAncestrySection = input.selectedCommitAncestry
     ? renderTimeAwareCommitAncestryPanel({
         ancestry: input.selectedCommitAncestry,
+        requestedCommitId: values.commitId ?? '',
+      })
+    : '';
+  const selectedCommitDescendantsSection = input.selectedCommitDescendants
+    ? renderTimeAwareCommitDescendantsPanel({
+        descendants: input.selectedCommitDescendants,
         requestedCommitId: values.commitId ?? '',
       })
     : '';
@@ -5339,6 +5395,7 @@ export function renderTimeAware(input: {
       ${selectedCommitSection}
       ${selectedCommitDiffSection}
       ${selectedCommitAncestrySection}
+      ${selectedCommitDescendantsSection}
       ${pointerTimelineSection}
       ${refSection}
       ${selectedRefSection}

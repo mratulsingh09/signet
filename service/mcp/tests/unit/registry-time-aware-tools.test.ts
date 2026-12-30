@@ -43,6 +43,10 @@ import {
   RegistryGetCommitAncestryOutputSchema,
 } from '../../src/contracts/tools/registry-get-commit-ancestry.js';
 import {
+  RegistryGetCommitDescendantsInputSchema,
+  RegistryGetCommitDescendantsOutputSchema,
+} from '../../src/contracts/tools/registry-get-commit-descendants.js';
+import {
   RegistryGetPointerTimelineInputSchema,
   RegistryGetPointerTimelineOutputSchema,
 } from '../../src/contracts/tools/registry-get-pointer-timeline.js';
@@ -202,6 +206,15 @@ const commitAncestry = {
   truncated: false,
   ancestors: [{ commit: summary(C0, { commit_id: 'c0' }), depth: 1 }],
   parent_edges: [{ commit_urn: C1, parent_commit_urn: C0 }],
+};
+
+const commitDescendants = {
+  commit: summary(C0, { commit_id: 'c0' }),
+  max_depth: 10,
+  max_nodes: 200,
+  truncated: false,
+  descendants: [{ commit: summary(C1, { commit_id: 'c1' }), depth: 1 }],
+  child_edges: [{ parent_commit_urn: C0, child_commit_urn: C1 }],
 };
 
 const pointerTimeline = {
@@ -667,6 +680,30 @@ describe('time-aware tool schemas', () => {
       expect(RegistryGetCommitAncestryInputSchema.safeParse(payload).success).toBe(false);
     }
     for (const payload of [
+      { commit_id: 'c0' },
+      { commit_id: 'c0', max_depth: 1, max_nodes: 1 },
+      {
+        commit_id: 'c0',
+        max_depth: 25,
+        max_nodes: 500,
+        valid_at: '2026-03-03T00:00:00Z',
+        transaction_as_of: '2026-03-10T00:00:00Z',
+      },
+    ]) {
+      expect(RegistryGetCommitDescendantsInputSchema.safeParse(payload).success).toBe(true);
+    }
+    for (const payload of [
+      {},
+      { commit_id: '' },
+      { commit_id: 'c0', max_depth: 0 },
+      { commit_id: 'c0', max_depth: 26 },
+      { commit_id: 'c0', max_nodes: 0 },
+      { commit_id: 'c0', max_nodes: 501 },
+      { commit_id: 'c0', valid_at: 'not-a-date' },
+    ]) {
+      expect(RegistryGetCommitDescendantsInputSchema.safeParse(payload).success).toBe(false);
+    }
+    for (const payload of [
       {},
       { pointer_kind: 'ref' },
       { pointer_kind: 'workspace', pointer_name: 'team-alpha', author: 'alpha' },
@@ -849,6 +886,7 @@ describe('time-aware tool schemas', () => {
     expect(RegistryGetCommitOutputSchema.safeParse(commitDetails).success).toBe(true);
     expect(RegistryGetCommitDiffOutputSchema.safeParse(commitDiff).success).toBe(true);
     expect(RegistryGetCommitAncestryOutputSchema.safeParse(commitAncestry).success).toBe(true);
+    expect(RegistryGetCommitDescendantsOutputSchema.safeParse(commitDescendants).success).toBe(true);
     expect(RegistryGetPointerTimelineOutputSchema.safeParse(pointerTimeline).success).toBe(true);
     expect(RegistryGetArtifactManifestDiffOutputSchema.safeParse(manifestDiff).success).toBe(true);
     expect(RegistryListRefsOutputSchema.safeParse({ refs: [summary(REF_MAIN)] }).success).toBe(true);
@@ -927,6 +965,14 @@ describe('time-aware tool schemas', () => {
       { ...commitAncestry, parent_edges: [{ commit_urn: 1, parent_commit_urn: C0 }] },
     ]) {
       expect(RegistryGetCommitAncestryOutputSchema.safeParse(payload).success).toBe(false);
+    }
+    for (const payload of [
+      { ...commitDescendants, max_depth: 0 },
+      { ...commitDescendants, max_nodes: 501 },
+      { ...commitDescendants, descendants: [{ commit: summary(C1), depth: 0 }] },
+      { ...commitDescendants, child_edges: [{ parent_commit_urn: C0, child_commit_urn: 1 }] },
+    ]) {
+      expect(RegistryGetCommitDescendantsOutputSchema.safeParse(payload).success).toBe(false);
     }
     for (const payload of [
       null,
@@ -1082,6 +1128,8 @@ describe('time-aware tool schemas', () => {
       RegistryGetCommitDiffOutputSchema,
       RegistryGetCommitAncestryInputSchema,
       RegistryGetCommitAncestryOutputSchema,
+      RegistryGetCommitDescendantsInputSchema,
+      RegistryGetCommitDescendantsOutputSchema,
       RegistryGetPointerTimelineInputSchema,
       RegistryGetPointerTimelineOutputSchema,
       RegistryListRefsInputSchema,
@@ -1159,7 +1207,7 @@ describe('time-aware read core factory', () => {
 });
 
 describe('time-aware tool registry metadata', () => {
-  it('registers twenty-five READ_ONLY version 1.0.0 tools beside graph subgraph', () => {
+  it('registers twenty-six READ_ONLY version 1.0.0 tools beside graph subgraph', () => {
     const registry = ToolRegistry.buildDefault();
     const names = registry.list().map((entry) => entry.name);
     const graphSubgraph = names.indexOf('registry.get_graph_subgraph');
@@ -1168,6 +1216,7 @@ describe('time-aware tool registry metadata', () => {
       'registry.get_commit',
       'registry.get_commit_diff',
       'registry.get_commit_ancestry',
+      'registry.get_commit_descendants',
       'registry.get_pointer_timeline',
       'registry.list_refs',
       'registry.get_ref',
@@ -1200,9 +1249,12 @@ describe('time-aware tool registry metadata', () => {
       expect(description, name).toContain('read-only');
       expect(description, name).toContain('no writes');
     });
-    expect(names.indexOf('registry.list_tasks')).toBe(graphSubgraph + 26);
+    expect(names.indexOf('registry.list_tasks')).toBe(graphSubgraph + 27);
     expect(registry.get('registry.get_commit_diff')?.description).toContain('COMMIT_NOT_FOUND');
     expect(registry.get('registry.get_commit_ancestry')?.description).toContain(
+      'COMMIT_NOT_FOUND',
+    );
+    expect(registry.get('registry.get_commit_descendants')?.description).toContain(
       'COMMIT_NOT_FOUND',
     );
     expect(registry.get('registry.get_pointer_timeline')?.description).toContain(
@@ -1263,6 +1315,7 @@ describe('RegistryServiceConnector time-aware reads', () => {
       getCommitDetails: vi.fn(async () => commitDetails),
       getCommitAncestry: vi.fn(async () => commitAncestry),
       getPointerTimeline: vi.fn(async () => pointerTimeline),
+      getCommitDescendants: vi.fn(async () => commitDescendants),
       listRefs: vi.fn(async () => ({ refs: [summary(REF_MAIN)] })),
       getRefDetails: vi.fn(async () => refDetails),
       getRefHistory: vi.fn(async () => refHistory),
@@ -1328,6 +1381,23 @@ describe('RegistryServiceConnector time-aware reads', () => {
       commit_urn: C1,
       max_depth: 3,
       max_nodes: 50,
+      transaction_as_of: '2026-03-10T00:00:00Z',
+    });
+    await expect(
+      connector.getCommitDescendants(
+        {
+          commit_id: 'c0',
+          max_depth: 4,
+          max_nodes: 60,
+          transaction_as_of: '2026-03-10T00:00:00Z',
+        },
+        ctx,
+      ),
+    ).resolves.toEqual(commitDescendants);
+    expect(timeAware.getCommitDescendants).toHaveBeenCalledWith({
+      commit_urn: C0,
+      max_depth: 4,
+      max_nodes: 60,
       transaction_as_of: '2026-03-10T00:00:00Z',
     });
     await expect(
@@ -1479,6 +1549,7 @@ describe('RegistryServiceConnector time-aware reads', () => {
       getCommitDetails: vi.fn(async () => null),
       getCommitAncestry: vi.fn(async () => null),
       getPointerTimeline: vi.fn(),
+      getCommitDescendants: vi.fn(async () => null),
       getRefDetails: vi.fn(async () => null),
       getRefHistory: vi.fn(async () => null),
       getTagDetails: vi.fn(async () => null),
@@ -1502,6 +1573,11 @@ describe('RegistryServiceConnector time-aware reads', () => {
       ],
       [
         () => connector.getCommitAncestry({ commit_id: 'missing' }, ctx),
+        ErrorCode.CommitNotFound,
+        'Commit not found.',
+      ],
+      [
+        () => connector.getCommitDescendants({ commit_id: 'missing' }, ctx),
         ErrorCode.CommitNotFound,
         'Commit not found.',
       ],
@@ -1648,6 +1724,24 @@ describe('RegistryServiceConnector time-aware reads', () => {
     });
   });
 
+  it('maps invalid commit descendants bounds to validation errors', async () => {
+    const connector = makeServiceConnector({
+      getCommitDescendants: vi.fn(async () => {
+        throw new TimeAwareRegistryError(
+          'TIME_AWARE_QUERY_INVALID',
+          'max_nodes must be an integer between 1 and 500.',
+        );
+      }),
+    });
+    await expect(
+      connector.getCommitDescendants({ commit_id: 'c0', max_nodes: 501 }, ctx),
+    ).rejects.toMatchObject({
+      code: ErrorCode.ValidationError,
+      httpStatus: 400,
+      safeMessage: 'max_nodes must be an integer between 1 and 500.',
+    });
+  });
+
   it('maps invalid pointer timeline queries to validation errors', async () => {
     const connector = makeServiceConnector({
       getPointerTimeline: vi.fn(async () => {
@@ -1718,6 +1812,32 @@ describe('InMemoryRegistryConnector time-aware reads', () => {
     await expect(
       connector.getCommitAncestry({ commit_id: 'c1', max_depth: 1 }, ctx),
     ).resolves.toMatchObject({ truncated: false });
+    const descendants = RegistryGetCommitDescendantsOutputSchema.parse(
+      await connector.getCommitDescendants({ commit_id: 'c0' }, ctx),
+    );
+    expect(descendants).toMatchObject({
+      commit: { urn: C0 },
+      max_depth: 10,
+      max_nodes: 200,
+      truncated: false,
+      descendants: [{ commit: { urn: C1 }, depth: 1 }],
+      child_edges: [{ parent_commit_urn: C0, child_commit_urn: C1 }],
+    });
+    await expect(
+      connector.getCommitDescendants({ commit_id: 'c1' }, ctx),
+    ).resolves.toMatchObject({ truncated: false, descendants: [], child_edges: [] });
+    await expect(
+      connector.getCommitDescendants({ commit_id: 'c0', max_nodes: 1 }, ctx),
+    ).resolves.toMatchObject({ truncated: false });
+    await expect(
+      connector.getCommitDescendants({ commit_id: 'c0', transaction_as_of: '2026-03-04T00:00:00Z' }, ctx),
+    ).resolves.toMatchObject({ truncated: false, descendants: [], child_edges: [] });
+    await expect(
+      connector.getCommitDescendants({ commit_id: 'missing' }, ctx),
+    ).rejects.toMatchObject({ code: ErrorCode.CommitNotFound, httpStatus: 404 });
+    await expect(
+      connector.getCommitDescendants({ commit_id: 'c0', max_depth: 0 }, ctx),
+    ).rejects.toMatchObject({ code: ErrorCode.ValidationError, httpStatus: 400 });
 
     expect((await connector.listRefs({}, ctx)).refs.map((item) => item.urn)).toEqual([REF_MAIN]);
     expect((await connector.listRefs({ commit_urn: C1 }, ctx)).refs.map((item) => item.urn)).toEqual([
@@ -2041,6 +2161,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getCommitDiff: vi.fn(),
     getCommitAncestry: vi.fn(),
     getPointerTimeline: vi.fn(),
+    getCommitDescendants: vi.fn(),
     listRefs: vi.fn(),
     getRef: vi.fn(),
     listRefHistory: vi.fn(),
@@ -2159,6 +2280,12 @@ describe('ExecuteToolUseCase time-aware dispatch', () => {
       connector_key: 'getCommitAncestry' as const,
       raw_input: { commit_id: 'c1', max_depth: 3, max_nodes: 50 },
       result: commitAncestry,
+    },
+    {
+      tool_name: 'registry.get_commit_descendants',
+      connector_key: 'getCommitDescendants' as const,
+      raw_input: { commit_id: 'c0', max_depth: 3, max_nodes: 50 },
+      result: commitDescendants,
     },
     {
       tool_name: 'registry.get_pointer_timeline',
@@ -2333,6 +2460,9 @@ describe('ExecuteToolUseCase time-aware dispatch', () => {
       ['registry.get_commit_ancestry', {}],
       ['registry.get_commit_ancestry', { commit_id: 'c1', max_depth: 0 }],
       ['registry.get_commit_ancestry', { commit_id: 'c1', max_nodes: 501 }],
+      ['registry.get_commit_descendants', {}],
+      ['registry.get_commit_descendants', { commit_id: 'c0', max_depth: 0 }],
+      ['registry.get_commit_descendants', { commit_id: 'c0', max_nodes: 501 }],
       ['registry.get_pointer_timeline', null],
       ['registry.get_pointer_timeline', { pointer_kind: 'tag' }],
       ['registry.get_pointer_timeline', { pointer_name: '' }],

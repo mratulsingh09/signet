@@ -32,6 +32,7 @@ describe('contract: MCP tools == Tool API tools', () => {
       'registry.get_commit',
       'registry.get_commit_diff',
       'registry.get_commit_ancestry',
+      'registry.get_commit_descendants',
       'registry.get_pointer_timeline',
       'registry.list_refs',
       'registry.get_ref',

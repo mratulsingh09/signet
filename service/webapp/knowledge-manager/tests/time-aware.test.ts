@@ -7,6 +7,7 @@ import {
   RegistryApiError,
   type RegistryApiClient,
   type TimeAwareCommitAncestry,
+  type TimeAwareCommitDescendants,
   type TimeAwareCommitDetails,
   type TimeAwareCommitDiff,
   type TimeAwarePointerTimeline,
@@ -114,6 +115,14 @@ const commitAncestryFixture: TimeAwareCommitAncestry = {
   truncated: false,
   ancestors: [{ commit: commitParent, depth: 1 }],
   parent_edges: [{ commit_urn: commitMain.urn, parent_commit_urn: commitParent.urn }],
+};
+const commitDescendantsFixture: TimeAwareCommitDescendants = {
+  commit: commitMain,
+  max_depth: 10,
+  max_nodes: 200,
+  truncated: false,
+  descendants: [{ commit: commitChild, depth: 1 }],
+  child_edges: [{ parent_commit_urn: commitMain.urn, child_commit_urn: commitChild.urn }],
 };
 const pointerTimelineFixture: TimeAwarePointerTimeline = {
   entries: [
@@ -241,6 +250,10 @@ function makeTimeAwareApp(
       commitId: string,
       opts?: AncestryOpts,
     ) => Promise<TimeAwareCommitAncestry>;
+    getCommitDescendants?: (
+      commitId: string,
+      opts?: AncestryOpts,
+    ) => Promise<TimeAwareCommitDescendants>;
     getPointerTimeline?: (opts?: TimelineOpts) => Promise<TimeAwarePointerTimeline>;
     listRefs?: (opts?: RefFilterOpts) => Promise<{ refs: TimeAwareSummary[] }>;
     getRef?: (refName: string, opts?: TemporalOpts) => Promise<TimeAwareRefDetails>;
@@ -274,6 +287,10 @@ function makeTimeAwareApp(
       opts: AncestryOpts | undefined;
     }>,
     getPointerTimelines: [] as Array<TimelineOpts | undefined>,
+    getCommitDescendants: [] as Array<{
+      commitId: string;
+      opts: AncestryOpts | undefined;
+    }>,
     getRefs: [] as Array<{ refName: string; opts: TemporalOpts | undefined }>,
     getRefHistories: [] as Array<{ refName: string; opts: TemporalOpts | undefined }>,
     getTags: [] as Array<{ tagName: string; opts: TemporalOpts | undefined }>,
@@ -303,6 +320,11 @@ function makeTimeAwareApp(
       calls.getCommitAncestries.push({ commitId, opts });
       if (options.getCommitAncestry) return await options.getCommitAncestry(commitId, opts);
       return commitAncestryFixture;
+    },
+    getCommitDescendants: async (commitId: string, opts?: AncestryOpts) => {
+      calls.getCommitDescendants.push({ commitId, opts });
+      if (options.getCommitDescendants) return await options.getCommitDescendants(commitId, opts);
+      return commitDescendantsFixture;
     },
     getPointerTimeline: async (opts?: TimelineOpts) => {
       calls.getPointerTimelines.push(opts);
@@ -411,6 +433,7 @@ describe('HttpRegistryApiClient time-aware reads', () => {
         if (pathname === '/v1/time-aware/commits') body = { commits: [commitMain] };
         else if (pathname === '/v1/time-aware/commits/c%2F1/diff') body = commitDiffFixture;
         else if (pathname === '/v1/time-aware/commits/c%2F1/ancestry') body = commitAncestryFixture;
+        else if (pathname === '/v1/time-aware/commits/c%2F1/descendants') body = commitDescendantsFixture;
         else if (pathname === '/v1/time-aware/timeline') body = pointerTimelineFixture;
         else if (pathname.startsWith('/v1/time-aware/commits/')) body = commitDetailsFixture;
         else if (pathname === '/v1/time-aware/refs') body = { refs: [refMain] };
@@ -463,6 +486,14 @@ describe('HttpRegistryApiClient time-aware reads', () => {
         transactionAsOf: '2026-03-10T00:00:00Z',
       }),
     ).resolves.toEqual(commitAncestryFixture);
+    await expect(
+      client.getCommitDescendants('c/1', {
+        maxDepth: 3,
+        maxNodes: 50,
+        validAt: '2026-03-03T00:00:00Z',
+        transactionAsOf: '2026-03-10T00:00:00Z',
+      }),
+    ).resolves.toEqual(commitDescendantsFixture);
     await expect(
       client.getPointerTimeline({
         pointerKind: 'ref',
@@ -523,6 +554,7 @@ describe('HttpRegistryApiClient time-aware reads', () => {
       `${apiOrigin}/v1/time-aware/commits/c%2F1?valid_at=2026-03-03T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/commits/c%2F1/diff?base_commit_id=c-root&valid_at=2026-03-03T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/commits/c%2F1/ancestry?max_depth=3&max_nodes=50&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z`,
+      `${apiOrigin}/v1/time-aware/commits/c%2F1/descendants?max_depth=3&max_nodes=50&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/timeline?pointer_kind=ref&pointer_name=main&author=alice&since=2026-03-01T00%3A00%3A00Z&until=2026-03-10T00%3A00%3A00Z&limit=10&offset=2&valid_at=2026-03-03T00%3A00%3A00Z&transaction_as_of=2026-03-10T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/refs?commit_urn=urn%3Asg%3Acommit%3Ac-main&valid_at=2026-03-03T00%3A00%3A00Z`,
       `${apiOrigin}/v1/time-aware/refs/refs%2Fmain?valid_at=2026-03-03T00%3A00%3A00Z`,
@@ -578,6 +610,7 @@ describe('GET /time-aware', () => {
     expect(calls.tags).toEqual([{}]);
     expect(calls.workspaces).toEqual([{}]);
     expect(calls.getCommits).toEqual([]);
+    expect(calls.getCommitDescendants).toEqual([]);
     expect(calls.getRefs).toEqual([]);
     expect(calls.getTags).toEqual([]);
     expect(calls.getWorkspaces).toEqual([]);
@@ -724,6 +757,17 @@ describe('GET /time-aware', () => {
         },
       },
     ]);
+    expect(calls.getCommitDescendants).toEqual([
+      {
+        commitId: 'c-main',
+        opts: {
+          maxDepth: 3,
+          maxNodes: 50,
+          validAt: '2026-03-03T00:00:00Z',
+          transactionAsOf: '2026-03-10T00:00:00Z',
+        },
+      },
+    ]);
     expect(calls.getRefs).toEqual([
       {
         refName: 'main',
@@ -769,6 +813,13 @@ describe('GET /time-aware', () => {
     expect(html).toContain('Commit ancestry graph <code>c-main</code>');
     expect(html).toContain('id="time-aware-commit-ancestry-ancestors"');
     expect(html).toContain('id="time-aware-commit-ancestry-edges"');
+    expect(html).toContain('id="time-aware-commit-descendants-panel"');
+    expect(html).toContain('Commit descendants graph <code>c-main</code>');
+    expect(html).toContain('id="time-aware-commit-descendants-descendants"');
+    expect(html).toContain('id="time-aware-commit-descendants-edges"');
+    expect(html).toContain(
+      'Bounded breadth-first reverse-lineage descendants (max depth 10, max nodes 200); no matching descendants fell outside the requested bounds.',
+    );
     expect(html).toContain('id="time-aware-pointer-timeline-panel"');
     expect(html).toContain('id="time-aware-pointer-timeline-table"');
     expect(html).toContain('Showing 2 of 2 matching entries (limit 50, offset 0, no more entries)');
@@ -1030,6 +1081,7 @@ describe('GET /time-aware', () => {
       getCommits: [],
       getCommitDiffs: [],
       getCommitAncestries: [],
+      getCommitDescendants: [],
       getPointerTimelines: [],
       getRefs: [],
       getRefHistories: [],
@@ -1171,6 +1223,25 @@ describe('GET /time-aware', () => {
     expect(listHtml).toContain('id="time-aware-refs-table"');
     expect(listHtml).toContain('id="time-aware-tags-table"');
     expect(listHtml).toContain('id="time-aware-workspaces-table"');
+
+    const descendantsFailure = makeTimeAwareApp({
+      getCommitDescendants: async () => {
+        throw new RegistryApiError(
+          'Commit descendants unavailable.',
+          503,
+          'COMMIT_DESCENDANTS_UNAVAILABLE',
+        );
+      },
+    });
+    const descendantsFailureRes = await descendantsFailure.app.request(
+      '/time-aware?commit_id=c-main',
+    );
+    expect(descendantsFailureRes.status).toBe(503);
+    const descendantsFailureHtml = await descendantsFailureRes.text();
+    expect(descendantsFailureHtml).toContain('Commit descendants unavailable.');
+    expect(descendantsFailureHtml).not.toContain('id="time-aware-commit-descendants-panel"');
+    expect(descendantsFailureHtml).toContain('id="time-aware-commit-ancestry-panel"');
+    expect(descendantsFailureHtml).toContain('Selected commit <code>c-main</code>');
 
     const timelineFailure = makeTimeAwareApp({
       getPointerTimeline: async () => {

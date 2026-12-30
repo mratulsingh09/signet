@@ -23,6 +23,8 @@ import {
   TimeAwareBaseCommitFilterSchema,
   TimeAwareCommitAncestryQuerySchema,
   TimeAwareCommitAncestrySchema,
+  TimeAwareCommitDescendantsQuerySchema,
+  TimeAwareCommitDescendantsSchema,
   TimeAwareCommitDetailsSchema,
   TimeAwareCommitDiffQuerySchema,
   TimeAwareCommitDiffSchema,
@@ -140,6 +142,21 @@ const getCommitAncestryRoute = createRoute({
   responses: {
     200: { content: { 'application/json': { schema: TimeAwareCommitAncestrySchema } }, description: 'Get bounded commit ancestry graph' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid commit ancestry query parameters' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Commit not found' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const getCommitDescendantsRoute = createRoute({
+  method: 'get',
+  path: '/v1/time-aware/commits/{commitId}/descendants',
+  request: {
+    params: z.object({ commitId: z.string() }),
+    query: TimeAwareCommitDescendantsQuerySchema,
+  },
+  responses: {
+    200: { content: { 'application/json': { schema: TimeAwareCommitDescendantsSchema } }, description: 'Get bounded commit descendants graph' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid commit descendants query parameters' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Commit not found' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },
@@ -712,6 +729,41 @@ export function registerTimeAwareRoutes(
     }
     try {
       const got = await deps.timeAware.getCommitAncestry({
+        commit_urn: commitUrn(commitId),
+        ...(parsed.data.max_depth !== undefined ? { max_depth: parsed.data.max_depth } : {}),
+        ...(parsed.data.max_nodes !== undefined ? { max_nodes: parsed.data.max_nodes } : {}),
+        ...(parsed.data.valid_at ? { valid_at: parsed.data.valid_at } : {}),
+        ...(parsed.data.transaction_as_of
+          ? { transaction_as_of: parsed.data.transaction_as_of }
+          : {}),
+      });
+      if (!got) {
+        return c.json(
+          { error: { code: 'COMMIT_NOT_FOUND', message: 'Commit not found.' } },
+          404,
+        );
+      }
+      return c.json(got, 200);
+    } catch (err) {
+      const apiError = toTimeAwareApiError(err);
+      return c.json(
+        { error: { code: apiError.code, message: apiError.message } },
+        apiError.httpStatus as 400 | 404 | 500,
+      );
+    }
+  });
+
+  app.openapi(getCommitDescendantsRoute, async (c) => {
+    const commitId = c.req.param('commitId');
+    const parsed = TimeAwareCommitDescendantsQuerySchema.safeParse(c.req.query());
+    if (!commitId || !parsed.success) {
+      return c.json(
+        { error: { code: 'VALIDATION_ERROR', message: 'Invalid commit descendants query parameters.' } },
+        400,
+      );
+    }
+    try {
+      const got = await deps.timeAware.getCommitDescendants({
         commit_urn: commitUrn(commitId),
         ...(parsed.data.max_depth !== undefined ? { max_depth: parsed.data.max_depth } : {}),
         ...(parsed.data.max_nodes !== undefined ? { max_nodes: parsed.data.max_nodes } : {}),

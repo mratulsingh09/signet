@@ -24,6 +24,30 @@ export const TIME_AWARE_COMMIT_ANCESTRY_MAX_DEPTH = 25;
 export const TIME_AWARE_COMMIT_ANCESTRY_DEFAULT_NODES = 200;
 export const TIME_AWARE_COMMIT_ANCESTRY_MAX_NODES = 500;
 
+export const TIME_AWARE_COMMIT_DESCENDANTS_DEFAULT_DEPTH = 10;
+export const TIME_AWARE_COMMIT_DESCENDANTS_MAX_DEPTH = 25;
+export const TIME_AWARE_COMMIT_DESCENDANTS_DEFAULT_NODES = 200;
+export const TIME_AWARE_COMMIT_DESCENDANTS_MAX_NODES = 500;
+
+export type TimeAwareCommitDescendantNode = {
+  commit: TimeAwareSummary;
+  depth: number;
+};
+
+export type TimeAwareCommitChildEdge = {
+  parent_commit_urn: string;
+  child_commit_urn: string;
+};
+
+export type TimeAwareCommitDescendants = {
+  commit: TimeAwareSummary;
+  max_depth: number;
+  max_nodes: number;
+  truncated: boolean;
+  descendants: TimeAwareCommitDescendantNode[];
+  child_edges: TimeAwareCommitChildEdge[];
+};
+
 export const TIME_AWARE_POINTER_TIMELINE_DEFAULT_LIMIT = 50;
 export const TIME_AWARE_POINTER_TIMELINE_MAX_LIMIT = 200;
 
@@ -513,6 +537,13 @@ export interface TimeAwareRegistry {
       max_nodes?: number;
     } & TimeAwareTemporalQuery,
   ): Promise<TimeAwareCommitAncestry | null>;
+  getCommitDescendants(
+    input: {
+      commit_urn: string;
+      max_depth?: number;
+      max_nodes?: number;
+    } & TimeAwareTemporalQuery,
+  ): Promise<TimeAwareCommitDescendants | null>;
   getPointerTimeline(input?: TimeAwarePointerTimelineQuery): Promise<TimeAwarePointerTimeline>;
   listCommits(input?: TimeAwareTemporalQuery): Promise<{ commits: TimeAwareSummary[] }>;
 
