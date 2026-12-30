@@ -175,6 +175,9 @@ export type RegistryTransparencyLogSummary = {
   origin: string;
   checkpoint_key_ref: string;
   trust_status?: string;
+  revoked_at?: string;
+  revoked_by?: string;
+  revoked_reason?: string;
 };
 
 export type RegistryTransparencyWitnessSummary = {
@@ -2279,6 +2282,12 @@ export type CreateTransparencyWitnessInput = {
   valid_to?: string;
 };
 
+export type RevokeTransparencyLogInput = {
+  log_id: string;
+  author: string;
+  reason?: string;
+};
+
 export type RevokeTransparencyWitnessInput = {
   log_id: string;
   witness_id: string;
@@ -2314,6 +2323,8 @@ export type RegistryTransparencyLogVerification = {
   }>;
   verification_status:
     | 'verified'
+    | 'log_revoked'
+    | 'log_untrusted'
     | 'missing_checkpoint'
     | 'missing_checkpoint_key'
     | 'checkpoint_signature_invalid'
@@ -2387,6 +2398,7 @@ export interface RegistryService {
   }): Promise<{ transparency_logs: RegistryTransparencyLogSummary[] }>;
   getTransparencyLog(input: { log_id: string }): Promise<RegistryTransparencyLogDetails | null>;
   createTransparencyLog(input: CreateTransparencyLogInput): Promise<CreateResult<RegistryTransparencyLogDetails>>;
+  revokeTransparencyLog(input: RevokeTransparencyLogInput): Promise<RegistryTransparencyLogDetails>;
   createTransparencyWitness(input: CreateTransparencyWitnessInput): Promise<CreateResult<RegistryTransparencyLogDetails>>;
   revokeTransparencyWitness(input: RevokeTransparencyWitnessInput): Promise<RegistryTransparencyLogDetails>;
   createTransparencyCheckpoint(input: CreateTransparencyCheckpointInput): Promise<RegistryTransparencyCheckpointDetails>;

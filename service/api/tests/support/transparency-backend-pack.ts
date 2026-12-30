@@ -47,6 +47,7 @@ export type TransparencyBackendPackSummary = {
   verification_status_before: string;
   verification_status_after_observation: string;
   verification_status_after_revocation: string;
+  verification_status_after_log_revocation: string;
   witness_coverage_totals: {
     logs: number;
     witnesses: number;
@@ -398,11 +399,28 @@ export async function runTransparencyBackendPack(
     assert.ok(kinds.has(kind), `timeline should contain a ${kind} event`);
   }
 
+  const revokedLog = await service.revokeTransparencyLog({
+    log_id: logId,
+    author,
+    reason: 'pack log retired',
+  });
+  assert.equal(revokedLog.transparency_log.properties['trust_status'], 'revoked');
+  assert.equal(revokedLog.transparency_log.properties['revoked_by'], author);
+  assert.equal(revokedLog.transparency_log.properties['revoked_reason'], 'pack log retired');
+  const verificationAfterLogRevocation = await service.getTransparencyLogVerification({
+    log_id: logId,
+  });
+  assert.ok(verificationAfterLogRevocation);
+  assert.equal(verificationAfterLogRevocation.verification_status, 'log_revoked');
+  assert.equal(verificationAfterLogRevocation.witness_quorum_met, false);
+
   if (options.reopen) {
     const reopenedGraph = await options.reopen();
     const reopened = buildService(reopenedGraph);
     const reopenedLog = await reopened.getTransparencyLog({ log_id: logId });
     assert.ok(reopenedLog);
+    assert.equal(reopenedLog.transparency_log.properties['trust_status'], 'revoked');
+    assert.equal(reopenedLog.transparency_log.properties['revoked_reason'], 'pack log retired');
     assert.equal(reopenedLog.checkpoints.length, 2);
     assert.equal(reopenedLog.gossip_events.length, 1);
     assert.equal(
@@ -419,6 +437,7 @@ export async function runTransparencyBackendPack(
 
     const reopenedVerification = await reopened.getTransparencyLogVerification({ log_id: logId });
     assert.ok(reopenedVerification);
+    assert.equal(reopenedVerification.verification_status, 'log_revoked');
     assert.equal(reopenedVerification.witness_quorum_required, 2);
     assert.equal(reopenedVerification.witness_quorum_met, false);
     assert.equal(reopenedVerification.checkpoint_chain.status, 'verified');
@@ -468,6 +487,7 @@ export async function runTransparencyBackendPack(
     verification_status_before: verificationBefore.verification_status,
     verification_status_after_observation: verificationAfterObservation.verification_status,
     verification_status_after_revocation: verificationAfterRevocation.verification_status,
+    verification_status_after_log_revocation: verificationAfterLogRevocation.verification_status,
     witness_coverage_totals: coverageBefore.totals,
   };
 }

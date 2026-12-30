@@ -70,6 +70,7 @@ describe('transparency/witness backend validation pack', () => {
     expect(summary.log_id).toBe('pack-transparency-memory');
     expect(summary.verification_status_before).toBe('verified');
     expect(summary.verification_status_after_revocation).toBe('consistency_failure');
+    expect(summary.verification_status_after_log_revocation).toBe('log_revoked');
     expect(summary.witness_coverage_totals).toEqual({
       logs: 1,
       witnesses: 2,

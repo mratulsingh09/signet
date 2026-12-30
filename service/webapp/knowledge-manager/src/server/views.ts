@@ -3158,9 +3158,23 @@ export function renderTransparency(input: {
                       `<a href="${escapeHtml(href)}"><code>${escapeHtml(log.log_id)}</code></a><div class="muted"><code>${escapeHtml(log.log_urn)}</code></div>`,
                       escapeHtml(log.origin),
                       `<code>${escapeHtml(log.checkpoint_key_ref)}</code>`,
-                      log.trust_status
-                        ? renderTrustStatusBadge(log.trust_status)
-                        : '<span class="muted">—</span>',
+                      `${
+                        log.trust_status
+                          ? renderTrustStatusBadge(log.trust_status)
+                          : '<span class="muted">—</span>'
+                      }${
+                        log.revoked_at || log.revoked_by || log.revoked_reason
+                          ? `<div class="muted">${
+                              [
+                                log.revoked_at ? `revoked ${escapeHtml(log.revoked_at)}` : null,
+                                log.revoked_by ? `by ${escapeHtml(log.revoked_by)}` : null,
+                                log.revoked_reason ? escapeHtml(log.revoked_reason) : null,
+                              ]
+                                .filter((part): part is string => Boolean(part))
+                                .join(' · ')
+                            }</div>`
+                          : ''
+                      }`,
                     ];
                   }),
                   '',

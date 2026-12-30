@@ -195,6 +195,8 @@ export const TransparencyLogVerificationSchema = z.object({
   ),
   verification_status: z.enum([
     'verified',
+    'log_revoked',
+    'log_untrusted',
     'missing_checkpoint',
     'missing_checkpoint_key',
     'checkpoint_signature_invalid',

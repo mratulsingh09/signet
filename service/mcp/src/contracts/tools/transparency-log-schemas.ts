@@ -14,6 +14,9 @@ export const TransparencyLogSummarySchema = z.object({
   origin: z.string(),
   checkpoint_key_ref: z.string(),
   trust_status: z.string().optional(),
+  revoked_at: z.string().optional(),
+  revoked_by: z.string().optional(),
+  revoked_reason: z.string().optional(),
 });
 
 export const TransparencyLogNoteSignatureSchema = z.object({
@@ -190,6 +193,8 @@ export const TransparencyCheckpointChainSchema = z.object({
 
 export const TransparencyLogVerificationStatusSchema = z.enum([
   'verified',
+  'log_revoked',
+  'log_untrusted',
   'missing_checkpoint',
   'missing_checkpoint_key',
   'checkpoint_signature_invalid',
