@@ -318,6 +318,11 @@ Its first job is local-first bootstrap:
   — read-only bounded commit ancestry graph (`GET
   /v1/time-aware/commits/{commitId}/ancestry`; deterministic breadth-first
   ancestors/edges with truncation reporting)
+- `registry-operator time-aware timeline get [--pointer-kind ref|workspace] [--pointer-name <name>] [--author <name>] [--since <iso>] [--until <iso>] [--valid-at <iso>] [--transaction-as-of <iso>] [--limit 1..200] [--offset >=0]`
+  — read-only bounded pointer activity timeline (`GET /v1/time-aware/timeline`;
+  newest-first ref/workspace pointer history entries with optional exact
+  filters, inclusive recorded-at bounds, temporal visibility, and limit/offset
+  pagination)
 - `registry-operator time-aware refs history --ref-name <name> [--valid-at <iso>] [--transaction-as-of <iso>]`
   — read-only version-sorted append-only ref pointer history
   (`GET /v1/time-aware/refs/{refName}/history`; ref moves remain API-only writes)

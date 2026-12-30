@@ -205,6 +205,17 @@ export type RegistryOperatorApiClient = {
       transactionAsOf?: string;
     },
   ): Promise<Record<string, unknown>>;
+  getPointerTimeline(options?: {
+    pointerKind?: 'ref' | 'workspace';
+    pointerName?: string;
+    author?: string;
+    since?: string;
+    until?: string;
+    limit?: number;
+    offset?: number;
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<Record<string, unknown>>;
   listRefs(options?: {
     commitUrn?: string;
     validAt?: string;
@@ -1039,6 +1050,34 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
       timeAwarePath(`/v1/time-aware/commits/${encodeURIComponent(commitId)}/ancestry`, {
         max_depth: options.maxDepth === undefined ? undefined : String(options.maxDepth),
         max_nodes: options.maxNodes === undefined ? undefined : String(options.maxNodes),
+        valid_at: options.validAt,
+        transaction_as_of: options.transactionAsOf,
+      }),
+    );
+  }
+
+  async getPointerTimeline(
+    options: {
+      pointerKind?: 'ref' | 'workspace';
+      pointerName?: string;
+      author?: string;
+      since?: string;
+      until?: string;
+      limit?: number;
+      offset?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    } = {},
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      timeAwarePath('/v1/time-aware/timeline', {
+        pointer_kind: options.pointerKind,
+        pointer_name: options.pointerName,
+        author: options.author,
+        since: options.since,
+        until: options.until,
+        limit: options.limit === undefined ? undefined : String(options.limit),
+        offset: options.offset === undefined ? undefined : String(options.offset),
         valid_at: options.validAt,
         transaction_as_of: options.transactionAsOf,
       }),

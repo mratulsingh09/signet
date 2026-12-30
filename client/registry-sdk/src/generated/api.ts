@@ -18128,6 +18128,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time-aware/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    valid_at?: string;
+                    transaction_as_of?: string;
+                    pointer_kind?: "ref" | "workspace";
+                    pointer_name?: string;
+                    author?: string;
+                    since?: string;
+                    until?: string;
+                    limit?: number;
+                    offset?: number | null;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Get bounded pointer activity timeline */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            entries: {
+                                /** @enum {string} */
+                                pointer_kind: "ref" | "workspace";
+                                pointer_name: string;
+                                pointer_urn: string;
+                                pointer_version: number;
+                                operation: string;
+                                author: string;
+                                recorded_at: string;
+                                target_commit_urn: string | null;
+                                previous_target_urn: string | null;
+                                status: string | null;
+                                previous_status: string | null;
+                                history_entry: {
+                                    urn: string;
+                                    properties: {
+                                        [key: string]: unknown;
+                                    };
+                                };
+                            }[];
+                            total: number;
+                            limit: number;
+                            offset: number;
+                            has_more: boolean;
+                        };
+                    };
+                };
+                /** @description Invalid pointer timeline query parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time-aware/refs": {
         parameters: {
             query?: never;

@@ -1598,6 +1598,178 @@ describe('time-aware routes', () => {
     }
   });
 
+  it('serves a read-only bounded pointer activity timeline with filters and validation', async () => {
+    const { app, deps } = await buildTestApp();
+    const c0 = await deps.timeAwareCore.createCommit({
+      commit_id: 'tl-c0',
+      author: 'pablo',
+      message: 'root',
+      transaction_time: '2026-03-01T00:00:00Z',
+    });
+    const c1 = await deps.timeAwareCore.createCommit({
+      commit_id: 'tl-c1',
+      author: 'pablo',
+      message: 'next',
+      parent_commit_urns: [c0.value.urn],
+      transaction_time: '2026-03-02T00:00:00Z',
+    });
+    await deps.timeAwareCore.createRef({
+      ref_name: 'main',
+      commit_urn: c0.value.urn,
+      author: 'pablo',
+    });
+    await deps.timeAwareCore.moveRef({
+      ref_name: 'main',
+      commit_urn: c1.value.urn,
+      author: 'pablo',
+      expected_version: 1,
+      transaction_time: '2026-03-05T00:00:00Z',
+    });
+    await deps.timeAwareCore.createWorkspace({
+      workspace_id: 'ws-timeline',
+      base_commit_urn: c0.value.urn,
+      owner: 'alice',
+    });
+    await deps.timeAwareCore.transitionWorkspace({
+      workspace_id: 'ws-timeline',
+      status: 'promoted',
+      author: 'alice',
+      expected_version: 1,
+      transaction_time: '2026-03-04T00:00:00Z',
+    });
+
+    const timeline = await app.request('/v1/time-aware/timeline');
+    expect(timeline.status, await timeline.clone().text()).toBe(200);
+    const body = (await timeline.json()) as {
+      entries: Array<{
+        recorded_at: string;
+        history_entry: { urn: string };
+        [key: string]: unknown;
+      }>;
+      total: number;
+      limit: number;
+      offset: number;
+      has_more: boolean;
+    };
+    expect(body.total).toBe(4);
+    expect(body.limit).toBe(50);
+    expect(body.offset).toBe(0);
+    expect(body.has_more).toBe(false);
+    expect(body.entries).toHaveLength(4);
+    expect(body.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          pointer_kind: 'ref',
+          pointer_name: 'main',
+          pointer_version: 2,
+          operation: 'move',
+          author: 'pablo',
+          target_commit_urn: c1.value.urn,
+          previous_target_urn: c0.value.urn,
+          status: null,
+          previous_status: null,
+        }),
+        expect.objectContaining({
+          pointer_kind: 'workspace',
+          pointer_name: 'ws-timeline',
+          pointer_version: 2,
+          operation: 'transition',
+          author: 'alice',
+          target_commit_urn: c0.value.urn,
+          status: 'promoted',
+          previous_status: 'active',
+        }),
+        expect.objectContaining({
+          pointer_kind: 'ref',
+          pointer_name: 'main',
+          pointer_version: 1,
+          operation: 'create',
+        }),
+        expect.objectContaining({
+          pointer_kind: 'workspace',
+          pointer_name: 'ws-timeline',
+          pointer_version: 1,
+          operation: 'create',
+          status: 'active',
+          previous_status: null,
+        }),
+      ]),
+    );
+
+    const filtered = await app.request(
+      '/v1/time-aware/timeline?pointer_kind=ref&pointer_name=main&author=pablo&limit=1&offset=0',
+    );
+    expect(filtered.status).toBe(200);
+    const firstPageBody = (await filtered.json()) as {
+      entries: Array<{ history_entry: { urn: string } }>;
+      total: number;
+      limit: number;
+      offset: number;
+      has_more: boolean;
+    };
+    expect(firstPageBody).toMatchObject({
+      total: 2,
+      limit: 1,
+      offset: 0,
+      has_more: true,
+      entries: [{ pointer_kind: 'ref', pointer_name: 'main', author: 'pablo' }],
+    });
+    expect(firstPageBody.entries).toHaveLength(1);
+    const secondPage = await app.request(
+      '/v1/time-aware/timeline?pointer_kind=ref&pointer_name=main&author=pablo&limit=1&offset=1',
+    );
+    expect(secondPage.status).toBe(200);
+    const secondBody = (await secondPage.json()) as {
+      entries: Array<{ history_entry: { urn: string } }>;
+      total: number;
+      has_more: boolean;
+    };
+    expect(secondBody.total).toBe(2);
+    expect(secondBody.has_more).toBe(false);
+    expect(secondBody.entries).toHaveLength(1);
+    expect(secondBody.entries[0]?.history_entry.urn).not.toBe(
+      firstPageBody.entries[0]?.history_entry.urn,
+    );
+
+    const recordedAt = body.entries.find(
+      (entry) => entry.pointer_kind === 'ref' && entry.pointer_version === 2,
+    )!.recorded_at;
+    const inclusive = await app.request(
+      `/v1/time-aware/timeline?since=${encodeURIComponent(recordedAt)}&until=${encodeURIComponent(recordedAt)}`,
+    );
+    expect(inclusive.status).toBe(200);
+    const inclusiveBody = (await inclusive.json()) as {
+      entries: Array<{ recorded_at: string }>;
+    };
+    expect(inclusiveBody.entries.length).toBeGreaterThanOrEqual(1);
+    expect(inclusiveBody.entries.every((entry) => entry.recorded_at === recordedAt)).toBe(true);
+
+    const temporal = await app.request(
+      '/v1/time-aware/timeline?transaction_as_of=2026-03-05T00:00:00Z',
+    );
+    expect(temporal.status).toBe(200);
+    const temporalBody = (await temporal.json()) as {
+      entries: Array<{ pointer_kind: string; pointer_version: number }>;
+    };
+    expect(temporalBody.entries).toHaveLength(4);
+
+    for (const query of [
+      'pointer_kind=tag',
+      'limit=0',
+      'limit=201',
+      'offset=-1',
+      'since=nope',
+      'since=2026-03-05T00:00:00Z&until=2026-03-01T00:00:00Z',
+      'author=',
+    ]) {
+      const invalid = await app.request(`/v1/time-aware/timeline?${query}`);
+      expect(invalid.status, query).toBe(400);
+      await expect(invalid.json()).resolves.toMatchObject({
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
   it('sweeps due workspaces over HTTP with auth, validation, and audit logging', async () => {
     const { app, deps, token } = await buildTestApp();
     const headers = { 'content-type': 'application/json', Authorization: `Bearer ${token}` };

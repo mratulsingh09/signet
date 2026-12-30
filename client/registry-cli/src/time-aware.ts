@@ -9,6 +9,7 @@ export type TimeAwareAction =
   | 'commits-diff'
   | 'commits-ancestry'
   | 'commits-create'
+  | 'timeline-get'
   | 'refs-list'
   | 'refs-get'
   | 'refs-history'
@@ -53,6 +54,7 @@ export type RunTimeAwareOptions = {
 
 const RESOURCE_ACTIONS: Record<string, readonly string[]> = {
   commits: ['list', 'get', 'diff', 'ancestry', 'create'],
+  timeline: ['get'],
   refs: ['list', 'get', 'history', 'create', 'move'],
   tags: ['list', 'get', 'create'],
   workspaces: ['list', 'get', 'history', 'create', 'draft', 'transition', 'expire-due'],
@@ -84,6 +86,8 @@ export const TIME_AWARE_USAGE: Record<TimeAwareAction, string> = {
     'registry-operator time-aware commits ancestry --commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>] [--valid-at <iso>] [--transaction-as-of <iso>]',
   'commits-create':
     'registry-operator time-aware commits create --file <json> --api-token <token>',
+  'timeline-get':
+    'registry-operator time-aware timeline get [--pointer-kind ref|workspace] [--pointer-name <name>] [--author <name>] [--since <iso>] [--until <iso>] [--valid-at <iso>] [--transaction-as-of <iso>] [--limit 1..200] [--offset >=0]',
   'refs-create':
     'registry-operator time-aware refs create --file <json> --api-token <token>',
   'refs-move':
@@ -194,6 +198,22 @@ function readOptionalIntegerArg(
   return value;
 }
 
+function readOptionalOffsetArg(
+  args: TimeAwareCliArgs,
+  usage: string,
+): number | undefined {
+  const raw = readOptionalStringArg(args, 'offset', usage);
+  if (raw === undefined) return undefined;
+  if (!/^[0-9]+$/.test(raw)) {
+    throw new Error(`Usage: ${usage} (--offset must be a non-negative integer)`);
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`Usage: ${usage} (--offset must be a non-negative integer)`);
+  }
+  return value;
+}
+
 function requireStringArg(
   args: TimeAwareCliArgs,
   key: string,
@@ -233,7 +253,7 @@ function requireApiTokenArg(args: TimeAwareCliArgs, usage: string): string {
 
 function readIsoArg(
   args: TimeAwareCliArgs,
-  key: 'valid-at' | 'transaction-as-of',
+  key: 'valid-at' | 'transaction-as-of' | 'since' | 'until',
   usage: string,
 ): string | undefined {
   const value = readOptionalStringArg(args, key, usage, 100);
@@ -321,6 +341,34 @@ export async function runTimeAwareCommand(
       const body = await readJsonFileArg(args, usage);
       const apiToken = requireApiTokenArg(args, usage);
       result = await api.createCommit(body, apiToken);
+      break;
+    }
+    case 'timeline-get': {
+      const pointerKind = readOptionalStringArg(args, 'pointer-kind', usage, 20);
+      if (pointerKind !== undefined && pointerKind !== 'ref' && pointerKind !== 'workspace') {
+        throw new Error(`Usage: ${usage} (--pointer-kind must be ref or workspace)`);
+      }
+      const pointerName = readOptionalStringArg(args, 'pointer-name', usage, 500);
+      const author = readOptionalStringArg(args, 'author', usage, 200);
+      const since = readIsoArg(args, 'since', usage);
+      const until = readIsoArg(args, 'until', usage);
+      if (since !== undefined && until !== undefined && Date.parse(since) > Date.parse(until)) {
+        throw new Error(`Usage: ${usage} (--since must not be after --until)`);
+      }
+      const limit = readOptionalIntegerArg(args, 'limit', usage, 1, 200);
+      const offset = readOptionalOffsetArg(args, usage);
+      result = await api.getPointerTimeline({
+        ...(pointerKind !== undefined
+          ? { pointerKind: pointerKind as 'ref' | 'workspace' }
+          : {}),
+        ...(pointerName !== undefined ? { pointerName } : {}),
+        ...(author !== undefined ? { author } : {}),
+        ...(since !== undefined ? { since } : {}),
+        ...(until !== undefined ? { until } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+        ...(offset !== undefined ? { offset } : {}),
+        ...readTemporalOptions(args, usage),
+      });
       break;
     }
     case 'refs-create': {

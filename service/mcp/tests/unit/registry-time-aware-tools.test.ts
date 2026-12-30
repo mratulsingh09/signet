@@ -8,6 +8,7 @@ import {
   artifactManifestUrn,
   commitUrn,
   gcJobUrn,
+  pointerHistoryUrn,
   refUrn,
   retentionRootUrn,
   tagUrn,
@@ -41,6 +42,10 @@ import {
   RegistryGetCommitAncestryInputSchema,
   RegistryGetCommitAncestryOutputSchema,
 } from '../../src/contracts/tools/registry-get-commit-ancestry.js';
+import {
+  RegistryGetPointerTimelineInputSchema,
+  RegistryGetPointerTimelineOutputSchema,
+} from '../../src/contracts/tools/registry-get-pointer-timeline.js';
 import {
   RegistryListRefsInputSchema,
   RegistryListRefsOutputSchema,
@@ -197,6 +202,55 @@ const commitAncestry = {
   truncated: false,
   ancestors: [{ commit: summary(C0, { commit_id: 'c0' }), depth: 1 }],
   parent_edges: [{ commit_urn: C1, parent_commit_urn: C0 }],
+};
+
+const pointerTimeline = {
+  entries: [
+    {
+      pointer_kind: 'ref' as const,
+      pointer_name: 'main',
+      pointer_urn: REF_MAIN,
+      pointer_version: 2,
+      operation: 'move',
+      author: 'alice',
+      recorded_at: '2026-03-05T00:00:00.000Z',
+      target_commit_urn: C1,
+      previous_target_urn: C0,
+      status: null,
+      previous_status: null,
+      history_entry: summary('urn:sg:pointer-history:ref:main:v2', {
+        pointer_kind: 'REF',
+        pointer_name: 'main',
+        pointer_version: 2,
+        operation: 'move',
+        target_commit_urn: C1,
+      }),
+    },
+    {
+      pointer_kind: 'workspace' as const,
+      pointer_name: 'team-alpha',
+      pointer_urn: WORKSPACE,
+      pointer_version: 2,
+      operation: 'transition',
+      author: 'alpha',
+      recorded_at: '2026-03-04T00:00:00.000Z',
+      target_commit_urn: C1,
+      previous_target_urn: C1,
+      status: 'promoted',
+      previous_status: 'active',
+      history_entry: summary('urn:sg:pointer-history:workspace:team-alpha:v2', {
+        pointer_kind: 'WORKSPACE',
+        pointer_name: 'team-alpha',
+        pointer_version: 2,
+        operation: 'transition',
+        target_commit_urn: C1,
+      }),
+    },
+  ],
+  total: 2,
+  limit: 50,
+  offset: 0,
+  has_more: false,
 };
 
 const manifestDiff = {
@@ -613,6 +667,43 @@ describe('time-aware tool schemas', () => {
       expect(RegistryGetCommitAncestryInputSchema.safeParse(payload).success).toBe(false);
     }
     for (const payload of [
+      {},
+      { pointer_kind: 'ref' },
+      { pointer_kind: 'workspace', pointer_name: 'team-alpha', author: 'alpha' },
+      {
+        pointer_kind: 'ref',
+        pointer_name: 'main',
+        author: 'alice',
+        since: '2026-03-01T00:00:00Z',
+        until: '2026-03-10T00:00:00Z',
+        limit: 200,
+        offset: 0,
+        valid_at: '2026-03-03T00:00:00Z',
+        transaction_as_of: '2026-03-10T00:00:00Z',
+      },
+      { pointer_name: 'x'.repeat(500), author: 'x'.repeat(200) },
+    ]) {
+      expect(RegistryGetPointerTimelineInputSchema.safeParse(payload).success).toBe(true);
+    }
+    for (const payload of [
+      null,
+      [],
+      { pointer_kind: 'tag' },
+      { pointer_name: '' },
+      { pointer_name: 'x'.repeat(501) },
+      { author: '' },
+      { author: 'x'.repeat(201) },
+      { since: 'not-a-date' },
+      { until: 123 },
+      { limit: 0 },
+      { limit: 201 },
+      { offset: -1 },
+      { offset: 1.5 },
+      { valid_at: 'not-a-date' },
+    ]) {
+      expect(RegistryGetPointerTimelineInputSchema.safeParse(payload).success).toBe(false);
+    }
+    for (const payload of [
       { ref_name: 'main' },
       { tag_name: 'release-1' },
       { workspace_id: 'team-alpha' },
@@ -758,6 +849,7 @@ describe('time-aware tool schemas', () => {
     expect(RegistryGetCommitOutputSchema.safeParse(commitDetails).success).toBe(true);
     expect(RegistryGetCommitDiffOutputSchema.safeParse(commitDiff).success).toBe(true);
     expect(RegistryGetCommitAncestryOutputSchema.safeParse(commitAncestry).success).toBe(true);
+    expect(RegistryGetPointerTimelineOutputSchema.safeParse(pointerTimeline).success).toBe(true);
     expect(RegistryGetArtifactManifestDiffOutputSchema.safeParse(manifestDiff).success).toBe(true);
     expect(RegistryListRefsOutputSchema.safeParse({ refs: [summary(REF_MAIN)] }).success).toBe(true);
     expect(RegistryGetRefOutputSchema.safeParse(refDetails).success).toBe(true);
@@ -835,6 +927,30 @@ describe('time-aware tool schemas', () => {
       { ...commitAncestry, parent_edges: [{ commit_urn: 1, parent_commit_urn: C0 }] },
     ]) {
       expect(RegistryGetCommitAncestryOutputSchema.safeParse(payload).success).toBe(false);
+    }
+    for (const payload of [
+      null,
+      {},
+      { ...pointerTimeline, total: -1 },
+      { ...pointerTimeline, limit: 0 },
+      { ...pointerTimeline, limit: 201 },
+      { ...pointerTimeline, offset: -1 },
+      { ...pointerTimeline, has_more: 'no' },
+      { ...pointerTimeline, entries: [{ ...pointerTimeline.entries[0], pointer_kind: 'tag' }] },
+      {
+        ...pointerTimeline,
+        entries: [{ ...pointerTimeline.entries[0], pointer_version: 0 }],
+      },
+      {
+        ...pointerTimeline,
+        entries: [{ ...pointerTimeline.entries[0], status: 1 }],
+      },
+      {
+        ...pointerTimeline,
+        entries: [{ ...pointerTimeline.entries[0], history_entry: { urn: 1, properties: {} } }],
+      },
+    ]) {
+      expect(RegistryGetPointerTimelineOutputSchema.safeParse(payload).success).toBe(false);
     }
     expect(
       RegistryGetArtifactManifestDiffOutputSchema.safeParse({
@@ -966,6 +1082,8 @@ describe('time-aware tool schemas', () => {
       RegistryGetCommitDiffOutputSchema,
       RegistryGetCommitAncestryInputSchema,
       RegistryGetCommitAncestryOutputSchema,
+      RegistryGetPointerTimelineInputSchema,
+      RegistryGetPointerTimelineOutputSchema,
       RegistryListRefsInputSchema,
       RegistryListRefsOutputSchema,
       RegistryGetRefInputSchema,
@@ -1041,7 +1159,7 @@ describe('time-aware read core factory', () => {
 });
 
 describe('time-aware tool registry metadata', () => {
-  it('registers twenty-three READ_ONLY version 1.0.0 tools beside graph subgraph', () => {
+  it('registers twenty-five READ_ONLY version 1.0.0 tools beside graph subgraph', () => {
     const registry = ToolRegistry.buildDefault();
     const names = registry.list().map((entry) => entry.name);
     const graphSubgraph = names.indexOf('registry.get_graph_subgraph');
@@ -1050,6 +1168,7 @@ describe('time-aware tool registry metadata', () => {
       'registry.get_commit',
       'registry.get_commit_diff',
       'registry.get_commit_ancestry',
+      'registry.get_pointer_timeline',
       'registry.list_refs',
       'registry.get_ref',
       'registry.list_ref_history',
@@ -1081,10 +1200,13 @@ describe('time-aware tool registry metadata', () => {
       expect(description, name).toContain('read-only');
       expect(description, name).toContain('no writes');
     });
-    expect(names.indexOf('registry.list_tasks')).toBe(graphSubgraph + 25);
+    expect(names.indexOf('registry.list_tasks')).toBe(graphSubgraph + 26);
     expect(registry.get('registry.get_commit_diff')?.description).toContain('COMMIT_NOT_FOUND');
     expect(registry.get('registry.get_commit_ancestry')?.description).toContain(
       'COMMIT_NOT_FOUND',
+    );
+    expect(registry.get('registry.get_pointer_timeline')?.description).toContain(
+      'VALIDATION_ERROR',
     );
     expect(registry.get('registry.get_artifact_manifest_diff')?.description).toContain(
       'ARTIFACT_MANIFEST_NOT_FOUND',
@@ -1140,6 +1262,7 @@ describe('RegistryServiceConnector time-aware reads', () => {
       listCommits: vi.fn(async () => ({ commits: [summary(C0)] })),
       getCommitDetails: vi.fn(async () => commitDetails),
       getCommitAncestry: vi.fn(async () => commitAncestry),
+      getPointerTimeline: vi.fn(async () => pointerTimeline),
       listRefs: vi.fn(async () => ({ refs: [summary(REF_MAIN)] })),
       getRefDetails: vi.fn(async () => refDetails),
       getRefHistory: vi.fn(async () => refHistory),
@@ -1205,6 +1328,31 @@ describe('RegistryServiceConnector time-aware reads', () => {
       commit_urn: C1,
       max_depth: 3,
       max_nodes: 50,
+      transaction_as_of: '2026-03-10T00:00:00Z',
+    });
+    await expect(
+      connector.getPointerTimeline(
+        {
+          pointer_kind: 'ref',
+          pointer_name: 'main',
+          author: 'alice',
+          since: '2026-03-01T00:00:00Z',
+          until: '2026-03-10T00:00:00Z',
+          limit: 10,
+          offset: 2,
+          transaction_as_of: '2026-03-10T00:00:00Z',
+        },
+        ctx,
+      ),
+    ).resolves.toEqual(pointerTimeline);
+    expect(timeAware.getPointerTimeline).toHaveBeenCalledWith({
+      pointer_kind: 'ref',
+      pointer_name: 'main',
+      author: 'alice',
+      since: '2026-03-01T00:00:00Z',
+      until: '2026-03-10T00:00:00Z',
+      limit: 10,
+      offset: 2,
       transaction_as_of: '2026-03-10T00:00:00Z',
     });
 
@@ -1330,6 +1478,7 @@ describe('RegistryServiceConnector time-aware reads', () => {
     const connector = makeServiceConnector({
       getCommitDetails: vi.fn(async () => null),
       getCommitAncestry: vi.fn(async () => null),
+      getPointerTimeline: vi.fn(),
       getRefDetails: vi.fn(async () => null),
       getRefHistory: vi.fn(async () => null),
       getTagDetails: vi.fn(async () => null),
@@ -1496,6 +1645,27 @@ describe('RegistryServiceConnector time-aware reads', () => {
       code: ErrorCode.ValidationError,
       httpStatus: 400,
       safeMessage: 'max_depth must be an integer between 1 and 25.',
+    });
+  });
+
+  it('maps invalid pointer timeline queries to validation errors', async () => {
+    const connector = makeServiceConnector({
+      getPointerTimeline: vi.fn(async () => {
+        throw new TimeAwareRegistryError(
+          'TIME_AWARE_QUERY_INVALID',
+          'since must not be after until.',
+        );
+      }),
+    });
+    await expect(
+      connector.getPointerTimeline(
+        { since: '2026-03-05T00:00:00Z', until: '2026-03-01T00:00:00Z' },
+        ctx,
+      ),
+    ).rejects.toMatchObject({
+      code: ErrorCode.ValidationError,
+      httpStatus: 400,
+      safeMessage: 'since must not be after until.',
     });
   });
 });
@@ -1736,6 +1906,117 @@ describe('InMemoryRegistryConnector time-aware reads', () => {
       await expect(call()).rejects.toMatchObject({ code, httpStatus: 404 });
     }
   });
+
+  it('serves a bounded pointer activity timeline across ref and workspace history', async () => {
+    const graph = await seedTimeAwareGraph();
+    await graph.upsertNode({
+      urn: pointerHistoryUrn('ref', 'main', 1),
+      entity_type: 'POINTER_HISTORY',
+      properties: {
+        pointer_kind: 'REF',
+        pointer_urn: REF_MAIN,
+        pointer_name: 'main',
+        pointer_version: 1,
+        operation: 'create',
+        previous_target_urn: null,
+        target_commit_urn: C1,
+        author: 'alice',
+        recorded_at: '2026-03-05T00:00:00.000Z',
+        transaction_time: '2026-03-05T00:00:00Z',
+      },
+    });
+    await graph.upsertNode({
+      urn: pointerHistoryUrn('workspace', 'team-alpha', 1),
+      entity_type: 'POINTER_HISTORY',
+      properties: {
+        pointer_kind: 'WORKSPACE',
+        pointer_urn: WORKSPACE,
+        pointer_name: 'team-alpha',
+        pointer_version: 1,
+        operation: 'create',
+        previous_target_urn: null,
+        target_commit_urn: C1,
+        previous_status: null,
+        status: 'active',
+        author: 'alpha',
+        recorded_at: '2026-03-04T00:00:00.000Z',
+        transaction_time: '2026-03-04T00:00:00Z',
+      },
+    });
+    const connector = new InMemoryRegistryConnector(
+      { graph, cas: {} as unknown as ArtifactStore },
+      new RegistryReadGate({} as unknown as RegistryService, REGISTRY_READ_GATE_OFF),
+    );
+
+    const timeline = RegistryGetPointerTimelineOutputSchema.parse(
+      await connector.getPointerTimeline({}, ctx),
+    );
+    expect(timeline).toMatchObject({
+      total: 2,
+      limit: 50,
+      offset: 0,
+      has_more: false,
+      entries: [
+        {
+          pointer_kind: 'ref',
+          pointer_name: 'main',
+          pointer_urn: REF_MAIN,
+          pointer_version: 1,
+          operation: 'create',
+          author: 'alice',
+          target_commit_urn: C1,
+          previous_target_urn: null,
+          status: null,
+          previous_status: null,
+        },
+        {
+          pointer_kind: 'workspace',
+          pointer_name: 'team-alpha',
+          pointer_urn: WORKSPACE,
+          pointer_version: 1,
+          operation: 'create',
+          author: 'alpha',
+          target_commit_urn: C1,
+          status: 'active',
+          previous_status: null,
+        },
+      ],
+    });
+
+    const filtered = RegistryGetPointerTimelineOutputSchema.parse(
+      await connector.getPointerTimeline(
+        {
+          pointer_kind: 'workspace',
+          pointer_name: 'team-alpha',
+          author: 'alpha',
+          since: '2026-03-04T00:00:00.000Z',
+          until: '2026-03-04T00:00:00.000Z',
+          limit: 1,
+          offset: 0,
+          transaction_as_of: '2026-03-10T00:00:00Z',
+        },
+        ctx,
+      ),
+    );
+    expect(filtered).toMatchObject({
+      total: 1,
+      limit: 1,
+      offset: 0,
+      has_more: false,
+      entries: [{ pointer_kind: 'workspace', pointer_name: 'team-alpha' }],
+    });
+    const empty = await connector.getPointerTimeline(
+      { since: '2026-03-06T00:00:00Z' },
+      ctx,
+    );
+    expect(empty).toMatchObject({ total: 0, entries: [], has_more: false });
+    await expect(
+      connector.getPointerTimeline(
+        { since: '2026-03-05T00:00:00Z', until: '2026-03-01T00:00:00Z' },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: ErrorCode.ValidationError, httpStatus: 400 });
+  });
 });
 
 function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> } = {}) {
@@ -1759,6 +2040,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getCommit: vi.fn(),
     getCommitDiff: vi.fn(),
     getCommitAncestry: vi.fn(),
+    getPointerTimeline: vi.fn(),
     listRefs: vi.fn(),
     getRef: vi.fn(),
     listRefHistory: vi.fn(),
@@ -1877,6 +2159,20 @@ describe('ExecuteToolUseCase time-aware dispatch', () => {
       connector_key: 'getCommitAncestry' as const,
       raw_input: { commit_id: 'c1', max_depth: 3, max_nodes: 50 },
       result: commitAncestry,
+    },
+    {
+      tool_name: 'registry.get_pointer_timeline',
+      connector_key: 'getPointerTimeline' as const,
+      raw_input: {
+        pointer_kind: 'ref',
+        pointer_name: 'main',
+        author: 'alice',
+        since: '2026-03-01T00:00:00Z',
+        until: '2026-03-10T00:00:00Z',
+        limit: 10,
+        offset: 0,
+      },
+      result: pointerTimeline,
     },
     {
       tool_name: 'registry.list_refs',
@@ -2037,6 +2333,13 @@ describe('ExecuteToolUseCase time-aware dispatch', () => {
       ['registry.get_commit_ancestry', {}],
       ['registry.get_commit_ancestry', { commit_id: 'c1', max_depth: 0 }],
       ['registry.get_commit_ancestry', { commit_id: 'c1', max_nodes: 501 }],
+      ['registry.get_pointer_timeline', null],
+      ['registry.get_pointer_timeline', { pointer_kind: 'tag' }],
+      ['registry.get_pointer_timeline', { pointer_name: '' }],
+      ['registry.get_pointer_timeline', { author: 'x'.repeat(201) }],
+      ['registry.get_pointer_timeline', { since: 'not-a-date' }],
+      ['registry.get_pointer_timeline', { limit: 0 }],
+      ['registry.get_pointer_timeline', { offset: -1 }],
       ['registry.list_refs', { commit_urn: '' }],
       ['registry.get_ref', { ref_name: '' }],
       ['registry.list_ref_history', {}],

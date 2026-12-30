@@ -31,7 +31,14 @@
         "GHSA-hjrx-998g-jwmr",
         "GHSA-9pfw-68pj-348w",
         "GHSA-2h56-6pjq-xv8m",
-        "GHSA-5vw7-xqq4-x9hg"
+        "GHSA-5vw7-xqq4-x9hg",
+        "GHSA-5mp5-f8vr-fwgg",
+        "GHSA-qm2x-gh7j-rqqf",
+        "GHSA-8282-h5g3-523j",
+        "GHSA-844h-fxvq-x544",
+        "GHSA-p4w4-63wp-74wq",
+        "GHSA-fv35-hr65-fh5c",
+        "GHSA-q375-c72j-q2hj"
       ],
       "expires": "2027-03-01",
       "reason": "Install-time-only dependency: tar is pulled by sqlite3 (prebuild-install/node-gyp) and never runs in service code. Advisories with an adoptable 7.x fix are patched, not waived — tar is held at ^7.5.24. Every remaining listed advisory is an extraction-hardening flaw (symlink escapes, memory/CPU amplification) fixed only in tar 8.x, whose callback/stream API rewrite prebuild-install and node-gyp cannot consume (upstream ranges: sqlite3 ^7.5.10, node-gyp ^7.5.7; no 7.x backport exists). Re-evaluate when either adopts tar 8 or a 7.x backport lands (see docs/supply-chain-model.md)."

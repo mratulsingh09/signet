@@ -33,6 +33,8 @@ import {
   TimeAwareGcJobReclamationPreviewSchema,
   TimeAwareGcJobReclamationsSchema,
   TimeAwareGcPlanPreviewSchema,
+  TimeAwarePointerTimelineQuerySchema,
+  TimeAwarePointerTimelineSchema,
   TimeAwareRefDetailsSchema,
   TimeAwareRetentionRootAnalysisSchema,
   TimeAwareTagDetailsSchema,
@@ -139,6 +141,19 @@ const getCommitAncestryRoute = createRoute({
     200: { content: { 'application/json': { schema: TimeAwareCommitAncestrySchema } }, description: 'Get bounded commit ancestry graph' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid commit ancestry query parameters' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Commit not found' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const getPointerTimelineRoute = createRoute({
+  method: 'get',
+  path: '/v1/time-aware/timeline',
+  request: {
+    query: TimeAwarePointerTimelineQuerySchema,
+  },
+  responses: {
+    200: { content: { 'application/json': { schema: TimeAwarePointerTimelineSchema } }, description: 'Get bounded pointer activity timeline' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid pointer timeline query parameters' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },
 });
@@ -717,6 +732,42 @@ export function registerTimeAwareRoutes(
       return c.json(
         { error: { code: apiError.code, message: apiError.message } },
         apiError.httpStatus as 400 | 404 | 500,
+      );
+    }
+  });
+
+  app.openapi(getPointerTimelineRoute, async (c) => {
+    const parsed = TimeAwarePointerTimelineQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      return c.json(
+        { error: { code: 'VALIDATION_ERROR', message: 'Invalid pointer timeline query parameters.' } },
+        400,
+      );
+    }
+    try {
+      const got = await deps.timeAware.getPointerTimeline({
+        ...(parsed.data.pointer_kind !== undefined
+          ? { pointer_kind: parsed.data.pointer_kind }
+          : {}),
+        ...(parsed.data.pointer_name !== undefined
+          ? { pointer_name: parsed.data.pointer_name }
+          : {}),
+        ...(parsed.data.author !== undefined ? { author: parsed.data.author } : {}),
+        ...(parsed.data.since !== undefined ? { since: parsed.data.since } : {}),
+        ...(parsed.data.until !== undefined ? { until: parsed.data.until } : {}),
+        ...(parsed.data.limit !== undefined ? { limit: parsed.data.limit } : {}),
+        ...(parsed.data.offset !== undefined ? { offset: parsed.data.offset } : {}),
+        ...(parsed.data.valid_at !== undefined ? { valid_at: parsed.data.valid_at } : {}),
+        ...(parsed.data.transaction_as_of !== undefined
+          ? { transaction_as_of: parsed.data.transaction_as_of }
+          : {}),
+      });
+      return c.json(got, 200);
+    } catch (err) {
+      const apiError = toTimeAwareApiError(err);
+      return c.json(
+        { error: { code: apiError.code, message: apiError.message } },
+        apiError.httpStatus as 400 | 500,
       );
     }
   });

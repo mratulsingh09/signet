@@ -58,6 +58,33 @@ export class TimeAwareRegistryUseCase {
     });
   }
 
+  async getPointerTimeline(input?: {
+    pointer_kind?: 'ref' | 'workspace' | undefined;
+    pointer_name?: string | undefined;
+    author?: string | undefined;
+    since?: string | undefined;
+    until?: string | undefined;
+    limit?: number | undefined;
+    offset?: number | undefined;
+    valid_at?: string | undefined;
+    transaction_as_of?: string | undefined;
+  }) {
+    if (!input) return await this.registry.getPointerTimeline();
+    return await this.registry.getPointerTimeline({
+      ...(input.pointer_kind !== undefined ? { pointer_kind: input.pointer_kind } : {}),
+      ...(input.pointer_name !== undefined ? { pointer_name: input.pointer_name } : {}),
+      ...(input.author !== undefined ? { author: input.author } : {}),
+      ...(input.since !== undefined ? { since: input.since } : {}),
+      ...(input.until !== undefined ? { until: input.until } : {}),
+      ...(input.limit !== undefined ? { limit: input.limit } : {}),
+      ...(input.offset !== undefined ? { offset: input.offset } : {}),
+      ...(input.valid_at !== undefined ? { valid_at: input.valid_at } : {}),
+      ...(input.transaction_as_of !== undefined
+        ? { transaction_as_of: input.transaction_as_of }
+        : {}),
+    });
+  }
+
   async createCommit(input: CreateCommitInput) {
     return await this.registry.createCommit({
       commit_id: input.commit_id,

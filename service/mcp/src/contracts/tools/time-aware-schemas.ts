@@ -128,6 +128,29 @@ export const TimeAwareCommitAncestrySchema = z.object({
   parent_edges: z.array(TimeAwareCommitAncestryEdgeSchema),
 });
 
+export const TimeAwarePointerTimelineEntrySchema = z.object({
+  pointer_kind: z.enum(['ref', 'workspace']),
+  pointer_name: z.string().min(1).max(500),
+  pointer_urn: z.string().min(1),
+  pointer_version: z.number().int().min(1),
+  operation: z.string().min(1),
+  author: z.string().min(1).max(200),
+  recorded_at: z.string().min(1),
+  target_commit_urn: z.string().nullable(),
+  previous_target_urn: z.string().nullable(),
+  status: z.string().nullable(),
+  previous_status: z.string().nullable(),
+  history_entry: TimeAwareSummarySchema,
+});
+
+export const TimeAwarePointerTimelineSchema = z.object({
+  entries: z.array(TimeAwarePointerTimelineEntrySchema),
+  total: z.number().int().min(0),
+  limit: z.number().int().min(1).max(200),
+  offset: z.number().int().min(0),
+  has_more: z.boolean(),
+});
+
 export const TimeAwareArtifactManifestDiffSchema = z.object({
   manifest: TimeAwareSummarySchema,
   base_manifest: TimeAwareSummarySchema.nullable(),

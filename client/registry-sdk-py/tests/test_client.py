@@ -282,6 +282,7 @@ def test_read_surface_parity_and_auth_headers():
         f"{base}/v1/time-aware/commits?valid_at=2026-03-03&transaction_as_of=2026-03-10": {"commits": []},
         f"{base}/v1/time-aware/commits/c%2F1?transaction_as_of=2026-03-10": {"commit": {}},
         f"{base}/v1/time-aware/commits/c%2F1/ancestry?max_depth=3&max_nodes=50&valid_at=2026-03-03&transaction_as_of=2026-03-10": {"ancestors": []},
+        f"{base}/v1/time-aware/timeline?pointer_kind=ref&pointer_name=main&author=alice&since=2026-03-01&until=2026-03-10&limit=10&offset=2&valid_at=2026-03-03&transaction_as_of=2026-03-10": {"entries": [], "total": 0, "limit": 10, "offset": 2, "has_more": False},
         f"{base}/v1/time-aware/refs?commit_urn=urn%3Asg%3Acommit%3Ac1": {"refs": []},
         f"{base}/v1/time-aware/refs/main?valid_at=2026-03-03": {"ref": {}},
         f"{base}/v1/time-aware/refs/refs%2Fmain/history?transaction_as_of=2026-03-10": {
@@ -402,6 +403,21 @@ def test_read_surface_parity_and_auth_headers():
             {
                 "max_depth": 3,
                 "max_nodes": 50,
+                "valid_at": "2026-03-03",
+                "transaction_as_of": "2026-03-10",
+            },
+        ),
+        (
+            "get_pointer_timeline",
+            (),
+            {
+                "pointer_kind": "ref",
+                "pointer_name": "main",
+                "author": "alice",
+                "since": "2026-03-01",
+                "until": "2026-03-10",
+                "limit": 10,
+                "offset": 2,
                 "valid_at": "2026-03-03",
                 "transaction_as_of": "2026-03-10",
             },

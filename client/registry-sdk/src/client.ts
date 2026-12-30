@@ -485,6 +485,24 @@ export class RegistryClient {
     );
   }
 
+  async getPointerTimeline(input?: {
+    pointer_kind?: 'ref' | 'workspace';
+    pointer_name?: string;
+    author?: string;
+    since?: string;
+    until?: string;
+    limit?: number;
+    offset?: number;
+    valid_at?: string;
+    transaction_as_of?: string;
+  }) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/timeline', {
+        params: { query: input ?? {} },
+      }),
+    );
+  }
+
   async listRefs(input?: {
     commit_urn?: string;
     valid_at?: string;
