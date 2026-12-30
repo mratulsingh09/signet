@@ -200,9 +200,11 @@ It is intentionally thin:
   version cards and agent active versions link to `/attestations?...`
 - an anonymous read-only transparency page (`/transparency`) over the
   transparency log, witness coverage, and governance comparison GET routes:
-  bounded log listing with optional `log_id` selection, selected log
-  properties/checkpoint key/current checkpoint/witnesses (including trust
-  status and revocation metadata), verification verdict (flags, witness
+  bounded log listing with optional `log_id` selection (trust status plus
+  escaped revocation metadata), selected log properties/checkpoint key/current
+  checkpoint/witnesses (including trust status and revocation metadata),
+  verification verdict (including fail-closed `log_revoked`/`log_untrusted`
+  statuses, flags, witness
   checks, historical checkpoint chain analysis,
   checkpoint history, disagreements,
   observation/gossip counts), and chronological timeline, plus governance-log

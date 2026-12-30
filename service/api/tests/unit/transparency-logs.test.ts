@@ -1868,6 +1868,204 @@ describe('transparency log routes', () => {
     });
   });
 
+  it('revokes a transparency log, fails verification closed, and rejects trust-state writes', async () => {
+    const { app, token } = await buildTestApp();
+    const checkpointKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/checkpoint-revoke-log',
+      owner: 'security-team',
+    });
+    const witnessKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/witness-revoke-log',
+      owner: 'witness-ops',
+    });
+    const createLog = await app.request('/v1/transparency-logs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        log_id: 'sg-revoke-log',
+        origin: 'sg-revoke-log',
+        checkpoint_key_ref: 'kms://registry/checkpoint-revoke-log',
+        witness_quorum: 1,
+      }),
+    });
+    expect(createLog.status).toBe(201);
+    const attachWitness = await app.request('/v1/transparency-logs/sg-revoke-log/witnesses', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ witness_id: 'witness-revoke-log', key_ref: 'kms://registry/witness-revoke-log' }),
+    });
+    expect(attachWitness.status).toBe(201);
+
+    const root = `base64:${leafHash('entry-revoke-log').toString('base64')}`;
+    const body = checkpointBody('sg-revoke-log', 1, root);
+    const checkpoint = await app.request('/v1/transparency-logs/sg-revoke-log/checkpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        checkpoint_body: body,
+        checkpoint_signature: `base64:${signBytes(null, Buffer.from(body, 'utf8'), checkpointKey).toString('base64')}`,
+        witness_attestations: [
+          {
+            witness_id: 'witness-revoke-log',
+            signature: `base64:${signBytes(null, Buffer.from(body, 'utf8'), witnessKey).toString('base64')}`,
+          },
+        ],
+      }),
+    });
+    expect(checkpoint.status).toBe(200);
+    const checkpointUrn = (await checkpoint.json() as { checkpoint_artifact_urn: string })
+      .checkpoint_artifact_urn;
+    const before = await app.request('/v1/transparency-logs/sg-revoke-log/verification');
+    await expect(before.json()).resolves.toMatchObject({ verification_status: 'verified' });
+
+    const revoke = await app.request('/v1/transparency-logs/sg-revoke-log/revoke', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ author: 'security', reason: 'log retired' }),
+    });
+    expect(revoke.status).toBe(200);
+    await expect(revoke.json()).resolves.toMatchObject({
+      transparency_log: {
+        properties: {
+          log_id: 'sg-revoke-log',
+          trust_status: 'revoked',
+          revoked_by: 'security',
+          revoked_reason: 'log retired',
+          revoked_at: expect.any(String),
+        },
+      },
+    });
+
+    const list = await app.request('/v1/transparency-logs');
+    await expect(list.json()).resolves.toMatchObject({
+      transparency_logs: expect.arrayContaining([
+        expect.objectContaining({
+          log_id: 'sg-revoke-log',
+          trust_status: 'revoked',
+          revoked_by: 'security',
+          revoked_reason: 'log retired',
+        }),
+      ]),
+    });
+
+    const after = await app.request('/v1/transparency-logs/sg-revoke-log/verification');
+    expect(after.status).toBe(200);
+    await expect(after.json()).resolves.toMatchObject({
+      verification_status: 'log_revoked',
+      checkpoint_signature_valid: true,
+      witness_quorum_met: true,
+      checkpoint_chain: { status: 'verified', verified: true },
+    });
+
+    // Idempotent revoke preserves original revocation evidence.
+    const again = await app.request('/v1/transparency-logs/sg-revoke-log/revoke', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ author: 'someone-else', reason: 'different reason' }),
+    });
+    expect(again.status).toBe(200);
+    await expect(again.json()).resolves.toMatchObject({
+      transparency_log: {
+        properties: {
+          trust_status: 'revoked',
+          revoked_by: 'security',
+          revoked_reason: 'log retired',
+        },
+      },
+    });
+
+    const header = { 'content-type': 'application/json', Authorization: `Bearer ${token}` };
+    const recreate = await app.request('/v1/transparency-logs', {
+      method: 'POST',
+      headers: header,
+      body: JSON.stringify({
+        log_id: 'sg-revoke-log',
+        origin: 'sg-revoke-log',
+        checkpoint_key_ref: 'kms://registry/checkpoint-revoke-log',
+        witness_quorum: 1,
+      }),
+    });
+    expect(recreate.status).toBe(409);
+    await expect(recreate.json()).resolves.toMatchObject({ error: { code: 'TRANSPARENCY_LOG_REVOKED' } });
+    for (const attempt of [
+      () =>
+        app.request('/v1/transparency-logs/sg-revoke-log/witnesses', {
+          method: 'POST',
+          headers: header,
+          body: JSON.stringify({ witness_id: 'witness-new', key_ref: 'kms://registry/witness-revoke-log' }),
+        }),
+      () =>
+        app.request('/v1/transparency-logs/sg-revoke-log/checkpoints', {
+          method: 'POST',
+          headers: header,
+          body: JSON.stringify({
+            checkpoint_body: body,
+            checkpoint_signature: `base64:${signBytes(null, Buffer.from(body, 'utf8'), checkpointKey).toString('base64')}`,
+          }),
+        }),
+      () =>
+        app.request('/v1/transparency-logs/sg-revoke-log/observations', {
+          method: 'POST',
+          headers: header,
+          body: JSON.stringify({
+            checkpoint_body: body,
+            checkpoint_signature: `base64:${signBytes(null, Buffer.from(body, 'utf8'), checkpointKey).toString('base64')}`,
+            observed_from_type: 'peer',
+            observed_from_id: 'peer-a',
+          }),
+        }),
+      () =>
+        app.request('/v1/transparency-logs/sg-revoke-log/gossip-events', {
+          method: 'POST',
+          headers: header,
+          body: JSON.stringify({
+            from_witness_id: 'witness-revoke-log',
+            to_witness_id: 'witness-revoke-log',
+            checkpoint_artifact_urn: checkpointUrn,
+          }),
+        }),
+    ]) {
+      const res = await attempt();
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toMatchObject({ error: { code: 'TRANSPARENCY_LOG_REVOKED' } });
+    }
+
+    const missing = await app.request('/v1/transparency-logs/no-such-log/revoke', {
+      method: 'POST',
+      headers: header,
+      body: JSON.stringify({ author: 'security' }),
+    });
+    expect(missing.status).toBe(404);
+    await expect(missing.json()).resolves.toMatchObject({ error: { code: 'TRANSPARENCY_LOG_NOT_FOUND' } });
+
+    // Out-of-window logs fail closed as untrusted and reject trust-state writes.
+    const expiredLog = await app.request('/v1/transparency-logs', {
+      method: 'POST',
+      headers: header,
+      body: JSON.stringify({
+        log_id: 'sg-expired-log',
+        origin: 'sg-expired-log',
+        checkpoint_key_ref: 'kms://registry/checkpoint-revoke-log',
+        valid_to: '2020-01-01T00:00:00.000Z',
+      }),
+    });
+    expect(expiredLog.status).toBe(201);
+    const expiredAttach = await app.request('/v1/transparency-logs/sg-expired-log/witnesses', {
+      method: 'POST',
+      headers: header,
+      body: JSON.stringify({ witness_id: 'witness-expired-log', key_ref: 'kms://registry/witness-revoke-log' }),
+    });
+    expect(expiredAttach.status).toBe(409);
+    await expect(expiredAttach.json()).resolves.toMatchObject({
+      error: { code: 'TRANSPARENCY_LOG_UNTRUSTED' },
+    });
+    const expiredVerification = await app.request('/v1/transparency-logs/sg-expired-log/verification');
+    expect(expiredVerification.status).toBe(200);
+    await expect(expiredVerification.json()).resolves.toMatchObject({
+      verification_status: 'log_untrusted',
+    });
+  });
+
   it('does not count witness attestations from witnesses not attached to the log', async () => {
     const { app, token } = await buildTestApp();
     const checkpointKey = await createTrustedKey(app, token, {

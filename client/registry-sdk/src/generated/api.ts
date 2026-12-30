@@ -11546,6 +11546,9 @@ export interface paths {
                                 origin: string;
                                 checkpoint_key_ref: string;
                                 trust_status?: string;
+                                revoked_at?: string;
+                                revoked_by?: string;
+                                revoked_reason?: string;
                             }[];
                         };
                     };
@@ -12119,7 +12122,7 @@ export interface paths {
                                 source_checkpoint_occurred_at?: string;
                             }[];
                             /** @enum {string} */
-                            verification_status: "verified" | "missing_checkpoint" | "missing_checkpoint_key" | "checkpoint_signature_invalid" | "consistency_failure" | "witness_quorum_unmet";
+                            verification_status: "verified" | "log_revoked" | "log_untrusted" | "missing_checkpoint" | "missing_checkpoint_key" | "checkpoint_signature_invalid" | "consistency_failure" | "witness_quorum_unmet";
                         };
                     };
                 };
@@ -12323,6 +12326,148 @@ export interface paths {
                     };
                 };
                 /** @description Reconciliation not configured */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transparency-logs/{logId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    logId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        author: string;
+                        reason?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Transparency log revoked (idempotent) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            transparency_log: {
+                                urn: string;
+                                properties: {
+                                    [key: string]: unknown;
+                                };
+                            };
+                            checkpoint_key?: {
+                                key_urn: string;
+                                key_ref: string;
+                            };
+                            current_checkpoint?: {
+                                checkpoint_artifact_urn: string;
+                                sha256?: string;
+                                tree_size: number;
+                                root_hash: string;
+                                checkpoint_body: string;
+                                checkpoint_signature: string;
+                                checkpoint_signature_valid: boolean;
+                                append_only_verified?: boolean;
+                                witness_quorum_satisfied?: boolean;
+                            };
+                            checkpoints: {
+                                checkpoint_artifact_urn: string;
+                                sha256?: string;
+                                tree_size: number;
+                                root_hash: string;
+                                checkpoint_body: string;
+                                checkpoint_signature: string;
+                                checkpoint_signature_valid: boolean;
+                                append_only_verified?: boolean;
+                                witness_quorum_satisfied?: boolean;
+                            }[];
+                            witnesses: {
+                                witness_urn: string;
+                                witness_id: string;
+                                key_ref: string;
+                                trust_status?: string;
+                                revoked_at?: string;
+                                revoked_by?: string;
+                                revoked_reason?: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid transparency log revoke payload */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
                 409: {
                     headers: {
                         [name: string]: unknown;

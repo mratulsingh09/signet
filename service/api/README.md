@@ -167,6 +167,7 @@ graph/subgraph are all implemented and documented in the reference.
 - `GET /v1/transparency-logs/:logId`
 - `GET /v1/transparency-logs/:logId/verification`
 - `POST /v1/transparency-logs`
+- `POST /v1/transparency-logs/:logId/revoke`
 - `POST /v1/transparency-logs/:logId/witnesses`
 - `POST /v1/transparency-logs/:logId/witnesses/:witnessId/revoke`
 - `POST /v1/transparency-logs/:logId/checkpoints`
@@ -259,6 +260,7 @@ Protected write routes today:
 - `POST /v1/public-keys/:keyRef/revoke`
 - `POST /v1/skills`
 - `POST /v1/transparency-logs`
+- `POST /v1/transparency-logs/:logId/revoke`
 - `POST /v1/transparency-logs/:logId/witnesses`
 - `POST /v1/transparency-logs/:logId/witnesses/:witnessId/revoke`
 - `POST /v1/transparency-logs/:logId/checkpoints`

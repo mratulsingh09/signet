@@ -8,6 +8,7 @@ import { CreateTransparencyGossipEventInputSchema } from '../../contracts/transp
 import { CreateTransparencyLogInputSchema, CreateTransparencyLogOutputSchema } from '../../contracts/transparency-logs/create-transparency-log.js';
 import { CreateTransparencyObservationInputSchema } from '../../contracts/transparency-logs/create-transparency-observation.js';
 import { CreateTransparencyWitnessInputSchema, CreateTransparencyWitnessOutputSchema } from '../../contracts/transparency-logs/create-transparency-witness.js';
+import { RevokeTransparencyLogInputSchema, RevokeTransparencyLogOutputSchema } from '../../contracts/transparency-logs/revoke-transparency-log.js';
 import { RevokeTransparencyWitnessInputSchema, RevokeTransparencyWitnessOutputSchema } from '../../contracts/transparency-logs/revoke-transparency-witness.js';
 import { GetTransparencyLogInputSchema, GetTransparencyLogOutputSchema } from '../../contracts/transparency-logs/get-transparency-log.js';
 import {
@@ -25,6 +26,7 @@ import type { CreateTransparencyGossipEventUseCase } from '../../application/use
 import type { CreateTransparencyLogUseCase } from '../../application/usecases/create-transparency-log.js';
 import type { CreateTransparencyObservationUseCase } from '../../application/usecases/create-transparency-observation.js';
 import type { CreateTransparencyWitnessUseCase } from '../../application/usecases/create-transparency-witness.js';
+import type { RevokeTransparencyLogUseCase } from '../../application/usecases/revoke-transparency-log.js';
 import type { RevokeTransparencyWitnessUseCase } from '../../application/usecases/revoke-transparency-witness.js';
 import type { GetTransparencyLogUseCase } from '../../application/usecases/get-transparency-log.js';
 import type { GetTransparencyWitnessCoverageUseCase } from '../../application/usecases/get-transparency-witness-coverage.js';
@@ -114,6 +116,22 @@ const createTransparencyLogRoute = createRoute({
     200: { content: { 'application/json': { schema: CreateTransparencyLogOutputSchema } }, description: 'Transparency log already exists (idempotent)' },
     201: { content: { 'application/json': { schema: CreateTransparencyLogOutputSchema } }, description: 'Transparency log created' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid transparency log payload' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Not found' },
+    409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Conflict' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const revokeTransparencyLogRoute = createRoute({
+  method: 'post',
+  path: '/v1/transparency-logs/{logId}/revoke',
+  request: {
+    params: z.object({ logId: z.string() }),
+    body: { content: { 'application/json': { schema: RevokeTransparencyLogInputSchema } } },
+  },
+  responses: {
+    200: { content: { 'application/json': { schema: RevokeTransparencyLogOutputSchema } }, description: 'Transparency log revoked (idempotent)' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid transparency log revoke payload' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Not found' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Conflict' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
@@ -211,6 +229,7 @@ export function registerTransparencyLogRoutes(
     createTransparencyObservation: CreateTransparencyObservationUseCase;
     createTransparencyGossipEvent: CreateTransparencyGossipEventUseCase;
     createTransparencyWitness: CreateTransparencyWitnessUseCase;
+    revokeTransparencyLog: RevokeTransparencyLogUseCase;
     revokeTransparencyWitness: RevokeTransparencyWitnessUseCase;
     createTransparencyCheckpoint: CreateTransparencyCheckpointUseCase;
     getTransparencyLogTimeline: GetTransparencyLogTimelineUseCase;
@@ -397,6 +416,68 @@ export function registerTransparencyLogRoutes(
           path: c.req.path,
           method: 'POST',
           raw_input: parsed.data,
+          policy_effect: 'deny',
+          policy_reason: mapped.code,
+          error_code: mapped.code,
+        });
+      }
+      return c.json({ error: { code: mapped.code, message: mapped.message } }, mapped.httpStatus as 400 | 404 | 409 | 500);
+    }
+  });
+
+  app.openapi(revokeTransparencyLogRoute, async (c) => {
+    const raw = await c.req.json().catch(() => undefined);
+    const parsed = RevokeTransparencyLogInputSchema.safeParse(raw);
+    const logId = c.req.param('logId');
+    const principal = c.get('principal');
+    if (!parsed.success || !logId) {
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: raw,
+          policy_effect: 'deny',
+          policy_reason: 'validation_error',
+          error_code: 'VALIDATION_ERROR',
+        });
+      }
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid transparency log revoke payload.' } }, 400);
+    }
+    try {
+      const revoked = await deps.revokeTransparencyLog.execute({
+        log_id: logId,
+        author: parsed.data.author,
+        ...(parsed.data.reason ? { reason: parsed.data.reason } : {}),
+      });
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: { log_id: logId, ...parsed.data },
+          policy_effect: 'allow',
+          policy_reason: 'operation_completed',
+        });
+      }
+      return c.json(revoked, 200);
+    } catch (err) {
+      const mapped = mapTransparencyLogError(err);
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: { log_id: logId, ...parsed.data },
           policy_effect: 'deny',
           policy_reason: mapped.code,
           error_code: mapped.code,
@@ -753,6 +834,8 @@ function mapTransparencyLogError(err: unknown) {
       case 'TRANSPARENCY_LOG_INVALID_CHECKPOINT_KEY':
         return new ApiError(err.code, 409, err.message);
       case 'TRANSPARENCY_LOG_CREATE_CONFLICT':
+      case 'TRANSPARENCY_LOG_REVOKED':
+      case 'TRANSPARENCY_LOG_UNTRUSTED':
         return new ApiError(err.code, 409, err.message);
       case 'TRANSPARENCY_LOG_CREATE_FAILED':
         return new ApiError(err.code, 500, err.message);

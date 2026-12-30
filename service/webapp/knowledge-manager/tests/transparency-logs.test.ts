@@ -784,6 +784,9 @@ describe('GET /transparency', () => {
       origin: '<script>alert(3)</script>',
       checkpoint_key_ref: '<script>alert(4)</script>',
       trust_status: '<script>alert(5)</script>',
+      revoked_at: '<script>alert(31)</script>',
+      revoked_by: '<script>alert(32)</script>',
+      revoked_reason: '<script>alert(33)</script>',
     };
     const hostileCheckpoint: TransparencyLogCheckpoint = {
       ...currentCheckpoint,
@@ -877,12 +880,15 @@ describe('GET /transparency', () => {
     const html = await res.text();
 
     expect(html).not.toContain('<script>alert(');
-    for (const marker of [1, 2, 5, 10, 18, 22, 26, 27, 28, 29, 30]) {
+    for (const marker of [1, 2, 5, 10, 18, 22, 26, 27, 28, 29, 30, 31, 32, 33]) {
       expect(html).toContain(`&lt;script&gt;alert(${marker})&lt;/script&gt;`);
     }
     expect(html).toContain('revoked &lt;script&gt;alert(28)&lt;/script&gt;');
     expect(html).toContain('by &lt;script&gt;alert(29)&lt;/script&gt;');
     expect(html).toContain('&lt;script&gt;alert(30)&lt;/script&gt;');
+    expect(html).toContain('revoked &lt;script&gt;alert(31)&lt;/script&gt;');
+    expect(html).toContain('by &lt;script&gt;alert(32)&lt;/script&gt;');
+    expect(html).toContain('&lt;script&gt;alert(33)&lt;/script&gt;');
     expect(html).toContain('data-copy="&quot;&gt;&lt;script&gt;alert(6)&lt;/script&gt;"');
     expect(html).toContain('<span class="state-badge revoked">cryptographic_failure</span>');
     expect(html).toContain('<code>2</code>');

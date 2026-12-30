@@ -535,6 +535,9 @@ export type TransparencyLogSummary = {
   origin: string;
   checkpoint_key_ref: string;
   trust_status?: string;
+  revoked_at?: string;
+  revoked_by?: string;
+  revoked_reason?: string;
 };
 
 export type TransparencyLogCheckpoint = {
@@ -651,6 +654,8 @@ export type TransparencyLogVerification = {
   gossip_events: Array<Record<string, unknown>>;
   verification_status:
     | 'verified'
+    | 'log_revoked'
+    | 'log_untrusted'
     | 'missing_checkpoint'
     | 'missing_checkpoint_key'
     | 'checkpoint_signature_invalid'

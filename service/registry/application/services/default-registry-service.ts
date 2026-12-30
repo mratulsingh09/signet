@@ -2234,6 +2234,15 @@ export class DefaultRegistryService implements RegistryService {
         ...(typeof node.properties['trust_status'] === 'string'
           ? { trust_status: node.properties['trust_status'] as string }
           : {}),
+        ...(stringOrUndefined(node.properties['revoked_at'])
+          ? { revoked_at: String(node.properties['revoked_at']) }
+          : {}),
+        ...(stringOrUndefined(node.properties['revoked_by'])
+          ? { revoked_by: String(node.properties['revoked_by']) }
+          : {}),
+        ...(stringOrUndefined(node.properties['revoked_reason'])
+          ? { revoked_reason: String(node.properties['revoked_reason']) }
+          : {}),
       })),
     };
   }
@@ -2314,6 +2323,12 @@ export class DefaultRegistryService implements RegistryService {
     const existing = await this.getTransparencyLog({ log_id: input.log_id });
     if (existing) {
       const properties = existing.transparency_log.properties;
+      if (stringOrUndefined(properties['trust_status']) === 'revoked') {
+        throw new RegistryCoreError(
+          'TRANSPARENCY_LOG_REVOKED',
+          `Transparency log ${input.log_id} is revoked and cannot be recreated; register a new log identity.`,
+        );
+      }
       if (
         stringOrUndefined(properties['origin']) === input.origin &&
         stringOrUndefined(properties['checkpoint_key_ref']) === input.checkpoint_key_ref &&
@@ -2362,9 +2377,57 @@ export class DefaultRegistryService implements RegistryService {
     return { value: created, created: true };
   }
 
+  async revokeTransparencyLog(
+    input: import('../ports/registry-service.js').RevokeTransparencyLogInput,
+  ): Promise<import('../ports/registry-service.js').RegistryTransparencyLogDetails> {
+    const log = await this.getTransparencyLog({ log_id: input.log_id });
+    if (!log) throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found.');
+    const properties = log.transparency_log.properties;
+    if (stringOrUndefined(properties['trust_status']) === 'revoked') {
+      return log;
+    }
+    // Log revocation is immediate and fail-closed: verification reads report
+    // log_revoked and all trust-state writes refuse until a new log identity is
+    // registered.
+    await this.deps.graph.upsertNode({
+      urn: log.transparency_log.urn,
+      entity_type: 'TRANSPARENCY_LOG',
+      properties: {
+        ...properties,
+        trust_status: 'revoked',
+        revoked_at: nowIso(),
+        revoked_by: input.author,
+        ...(input.reason ? { revoked_reason: input.reason } : {}),
+      },
+    });
+    const updated = await this.getTransparencyLog({ log_id: input.log_id });
+    if (!updated) throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found after revoke.');
+    return updated;
+  }
+
+  private assertTransparencyLogTrusted(
+    log: import('../ports/registry-service.js').RegistryTransparencyLogDetails,
+  ): void {
+    const properties = log.transparency_log.properties;
+    const status = stringOrUndefined(properties['trust_status']) ?? 'unknown';
+    if (status === 'revoked') {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_LOG_REVOKED',
+        'Transparency log is revoked and no longer accepts trust-state writes.',
+      );
+    }
+    if (status !== 'trusted' || !isWithinTrustWindow(properties, nowIso())) {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_LOG_UNTRUSTED',
+        'Transparency log is not currently trusted or is outside its validity window.',
+      );
+    }
+  }
+
   async createTransparencyWitness(input: import('../ports/registry-service.js').CreateTransparencyWitnessInput): Promise<CreateResult<import('../ports/registry-service.js').RegistryTransparencyLogDetails>> {
     const log = await this.getTransparencyLog({ log_id: input.log_id });
     if (!log) throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found.');
+    this.assertTransparencyLogTrusted(log);
     const key = await this.resolveTrustedPublicKeyMaterial(input.key_ref);
     if (!key) {
       throw new RegistryCoreError('TRANSPARENCY_WITNESS_INVALID_KEY', 'Witness verification key must exist and be trusted.');
@@ -2613,6 +2676,7 @@ export class DefaultRegistryService implements RegistryService {
   async createTransparencyCheckpoint(input: import('../ports/registry-service.js').CreateTransparencyCheckpointInput) {
     const log = await this.getTransparencyLog({ log_id: input.log_id });
     if (!log) throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found.');
+    this.assertTransparencyLogTrusted(log);
     const normalizedCheckpoint = normalizeCheckpointSubmission(input);
     const occurredAt = nowIso();
     const checkpointFields = parseCheckpointBody(normalizedCheckpoint.checkpoint_body);
@@ -2855,6 +2919,7 @@ export class DefaultRegistryService implements RegistryService {
   ): Promise<import('../ports/registry-service.js').RegistryTransparencyCheckpointObservation> {
     const log = await this.getTransparencyLog({ log_id: input.log_id });
     if (!log) throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found.');
+    this.assertTransparencyLogTrusted(log);
     const normalizedCheckpoint = normalizeCheckpointSubmission(input);
     const checkpointFields = parseCheckpointBody(normalizedCheckpoint.checkpoint_body);
     if (!checkpointFields) throw new RegistryCoreError('TRANSPARENCY_CHECKPOINT_INVALID', 'Checkpoint body is invalid.');
@@ -3061,6 +3126,7 @@ export class DefaultRegistryService implements RegistryService {
   ): Promise<import('../ports/registry-service.js').RegistryTransparencyGossipEvent> {
     const log = await this.getTransparencyLog({ log_id: input.log_id });
     if (!log) throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found.');
+    this.assertTransparencyLogTrusted(log);
     const fromWitness = await this.deps.graph.getNode(transparencyWitnessUrn(input.from_witness_id));
     const toWitness = await this.deps.graph.getNode(transparencyWitnessUrn(input.to_witness_id));
     if (!fromWitness || fromWitness.entity_type !== 'TRANSPARENCY_WITNESS') {
@@ -3332,6 +3398,14 @@ export class DefaultRegistryService implements RegistryService {
 
   async getTransparencyLogVerification(input: { log_id: string }): Promise<import('../ports/registry-service.js').RegistryTransparencyLogVerification | null> {    const log = await this.getTransparencyLog({ log_id: input.log_id });
     if (!log) return null;
+    const logProperties = log.transparency_log.properties;
+    const logTrustStatus = stringOrUndefined(logProperties['trust_status']) ?? 'unknown';
+    const logTrustFailure: 'log_revoked' | 'log_untrusted' | undefined =
+      logTrustStatus === 'revoked'
+        ? 'log_revoked'
+        : logTrustStatus !== 'trusted' || !isWithinTrustWindow(logProperties, nowIso())
+          ? 'log_untrusted'
+          : undefined;
     const checkpoint = log.current_checkpoint;
     const checkpointKeyRef = stringOrUndefined(log.transparency_log.properties['checkpoint_key_ref']);
     const checkpointKey = checkpointKeyRef ? await this.resolveTrustedPublicKeyMaterial(checkpointKeyRef) : null;
@@ -3355,7 +3429,7 @@ export class DefaultRegistryService implements RegistryService {
         observations: [],
         disagreements: [],
         gossip_events: log.gossip_events,
-        verification_status: 'missing_checkpoint',
+        verification_status: logTrustFailure ?? 'missing_checkpoint',
       };
     }
     const checkpointBodyFields = parseCheckpointBody(checkpoint.checkpoint_body);
@@ -3397,17 +3471,19 @@ export class DefaultRegistryService implements RegistryService {
       observations,
       disagreements,
       gossip_events: gossipEvents,
-      verification_status: disagreements.length > 0
-        ? 'consistency_failure'
-        : !checkpointKey
-        ? 'missing_checkpoint_key'
-        : !checkpointBodyFields || !checkpointSignatureValid
-          ? 'checkpoint_signature_invalid'
-          : checkpoint.append_only_verified === false
-            ? 'consistency_failure'
-            : !witnessQuorumMet
-              ? 'witness_quorum_unmet'
-              : 'verified',
+      verification_status: logTrustFailure ?? (
+        disagreements.length > 0
+          ? 'consistency_failure'
+          : !checkpointKey
+          ? 'missing_checkpoint_key'
+          : !checkpointBodyFields || !checkpointSignatureValid
+            ? 'checkpoint_signature_invalid'
+            : checkpoint.append_only_verified === false
+              ? 'consistency_failure'
+              : !witnessQuorumMet
+                ? 'witness_quorum_unmet'
+                : 'verified'
+      ),
     };
   }
 
